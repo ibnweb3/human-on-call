@@ -77,9 +77,11 @@ export class CallDesk {
   }
 
   async #check(source) {
+    const { ticket } = this.call;
     try {
       await this.chain.checkStart(source, this.terms);
     } catch (e) {
+      if (this.call.ticket !== ticket) throw e; // cancelled meanwhile, so leave whoever is on the desk now
       this.#set('CALL_BLOCKED', { ...IDLE, error: e.message });
       throw e;
     }

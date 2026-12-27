@@ -216,10 +216,19 @@ export function escrow(env) {
     contractId,
     keys,
     address,
-    /** Throws the contract's own reason if this agent could not start a call right now. */
-    checkStart: (agent, terms) => {
+    /**
+     * Throws the contract's own reason if this agent could not start a call right now. Asks twice:
+     * a network node can be a few seconds behind, for example just after a new rate is accepted.
+     */
+    checkStart: async (agent, terms) => {
       const { method, args } = start(agent, terms);
-      return view(contractId, method, ...args);
+      const ask = () => view(contractId, method, ...args);
+      try {
+        return await ask();
+      } catch {
+        await new Promise((done) => { setTimeout(done, 2500); });
+        return ask();
+      }
     },
     startCall: (agent, terms) => {
       const { method, args } = start(agent, terms);

@@ -9,6 +9,30 @@ The customer pays nothing and never sees a wallet, a gas fee or a popup.
 
 ![A live chat: the customer on a phone on the left, David on the right with the words he sent and what they earned](docs/img/live-chat.png)
 
+## One case, from first message to payment
+
+On 27 December 2026 we added the live widget to a separate test shop, Kola Shoes, and ran one case through it. A customer's order never came. The AI couldn't help, so Bisi, the shop's expert, chatted, called, and was paid **$1.20** for 28 words and 30 seconds.
+
+| ![The customer's side: the widget on the shop's own page, during the call](docs/img/run-call.png) | ![The founder's side: the case, the conversation, and the $1.20 paid](docs/img/run-paid.png) |
+|---|---|
+| The customer, on the shop's page | The founder, after paying |
+
+Every step is a transaction anyone can check:
+
+| Step | Contract call | Transaction |
+|---|---|---|
+| Bisi accepts $60 an hour | `accept_rate` | [d6163138...5216ff](https://stellar.expert/explorer/testnet/tx/d616313847d5c5259537e0283dde6c57099920541b7329b9414038475a5216ff) |
+| The AI can't help, so it pays Bisi $0.10 over x402 to read the case | `transfer` | [34deb0f5...b92d5b](https://stellar.expert/explorer/testnet/tx/34deb0f52659f0cb03ed1eb4ed2813124ba2ad39ae9685c6f2c4ef0093b92d5b) |
+| Bisi accepts the chat: $2.50 locked, the limit for this problem | `start_chat` | [5417e811...50a380](https://stellar.expert/explorer/testnet/tx/5417e811348d31f47b56a80ddc16cb3b3fbf6fe9418489538b7bdf6c4150a380) |
+| Chat ends at 28 words: $0.70 earned, $1.80 back to the company | `end_chat` | [6e988aee...c89ae2](https://stellar.expert/explorer/testnet/tx/6e988aeef526133ca0c806fc64424761fc6cd938966351acc534ec9e65c89ae2) |
+| Both agree to a call: $4.00 locked | `start_call` | [3de03972...70dc64](https://stellar.expert/explorer/testnet/tx/3de039724c74aad1561892b8a3307f3c08ec2bff3d8036683acd9b254170dc64) |
+| Call ends at 30 seconds: $0.50 earned, $3.50 back to the company | `end_call` | [b750dcd1...8864d6](https://stellar.expert/explorer/testnet/tx/b750dcd1348c0a6b1242deffff565c1485d6d6c8367b221da04980b2ac8864d6) |
+| **The founder approves: $1.20 paid to Bisi in one transfer** | `approve` | [5680fd13...27e9c9](https://stellar.expert/explorer/testnet/tx/5680fd13776b3509e3e2fc80c6a73363709a73735956937d02a526d38a27e9c9) |
+
+From first lock to payment took 50 seconds. See [Bisi's account](https://stellar.expert/explorer/testnet/account/GDVPTE3UWDXHICP6Z345HNNGGU75ZJWRJPN7TXWP5GF5PY5Q5XKY5YD6) and [the contract](https://stellar.expert/explorer/testnet/contract/CDKFZHUAPWJVNOMAEU3EJLCE4YZKHT5HK73LVNFJTD2D2UO36LZF55UQ), or [the full transaction IDs](docs/test-run.md).
+
+This was our own test: a script played all three people, the call carried a test sound, and the money is testnet USDC. The website, the contract and the payments are the real ones you get when you try it.
+
 ## How the month works
 
 ![The founder's page: each case with the customer's words, the expert's note, the cost, and one button to approve and pay](docs/img/review.png)
@@ -85,19 +109,6 @@ To hear the call, open http://localhost:3000/#customer and http://localhost:3000
 
 No browser? `npm run demo` makes one real chat and one real call, approves both in one payment, then checks every balance.
 
-## Proof on Stellar Testnet
-
-| What | Link |
-|---|---|
-| Expert accepts $100 an hour (`accept_rate`) | [57c78a72...](https://stellar.expert/explorer/testnet/tx/57c78a7222d3bc7da34849d064d6e355661752ba6184e0642468c673c916fdf9) |
-| The AI pays $0.10 over x402 to page David | [389ea44c...](https://stellar.expert/explorer/testnet/tx/389ea44cc5bc7c121e6d2a0cee2f182782c085743dd2c8f6867fc64ac1827505) |
-| `start_chat`: $4.17 locked, the limit for a transfer on hold | [a88d9082...](https://stellar.expert/explorer/testnet/tx/a88d9082ce43b40174ad8a055d82ab1aa0a59098cc204af889e8d9317ddc51de) |
-| `end_chat`: 37 words, $1.54 added to David's balance, the rest back | [1479f246...](https://stellar.expert/explorer/testnet/tx/1479f246c359fa0dba83598baad2a1ec32269ff0181a85f32012586207f4e218) |
-| The same case moves to a call: `start_call`, $6.67 locked | [c0b6ad3d...](https://stellar.expert/explorer/testnet/tx/c0b6ad3de118c0f34b1ac74763312df59e8366b0c962de865f359ce716b451f1) |
-| `end_call`: 10 seconds, $0.28 added to his balance, the rest back | [497f9118...](https://stellar.expert/explorer/testnet/tx/497f91181c3d070170d4375c17c8d41b8a1e0e7e1be6868206676f4308290756) |
-| **The company approves the case: one payment of $1.82 to David** (`approve`) | [6de2be12...](https://stellar.expert/explorer/testnet/tx/6de2be12281a7975748386c236d802f7e8d0006fced98405a38511bd92c19be2) |
-| Contract | [CDKFZHUA...ZF55UQ](https://stellar.expert/explorer/testnet/contract/CDKFZHUAPWJVNOMAEU3EJLCE4YZKHT5HK73LVNFJTD2D2UO36LZF55UQ) |
-
 ## Live or mocked
 
 | Live | Mocked |
@@ -110,7 +121,7 @@ No browser? `npm run demo` makes one real chat and one real call, approves both 
 | Daily cap and agreed rate, enforced by the contract | |
 | The AI's x402 payment, settled by the public x402.org facilitator | |
 
-Amara, David and Sample Pay are a scenario, and the portraits are AI-generated.
+Amara, David, Sample Pay, Bisi and Kola Shoes are made up, and the portraits are AI-generated.
 
 ## How the payment works
 
