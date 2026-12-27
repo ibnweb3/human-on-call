@@ -10,7 +10,7 @@ function makeDesk(overrides = {}) {
   const record = (name, result) => async (...args) => { log.calls.push([name, ...args]); return result; };
   const chain = {
     checkStart: record('checkStart'),
-    startCall: record('startCall', { hash: 'START', result: 7n, closedAt: 1000 }),
+    prepareStart: () => record('startCall', { hash: 'START', result: 7n, closedAt: 1000 }),
     endCall: record('endCall', { hash: 'END', closedAt: 1090 }),
     claimTimeout: record('claimTimeout', { hash: 'LATE', closedAt: 1400 }),
     flagDispute: record('flagDispute', { hash: 'FLAG' }),

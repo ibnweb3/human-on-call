@@ -47,6 +47,19 @@ export function mountEscalation(app, { desk, payTo }) {
   });
 }
 
+/** Say why paging failed. x402 puts its reason in a header, not in the body. */
+async function explain(res) {
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 409) return body.error; // our own refusal, sent before any payment
+  const read = (name) => {
+    try { return JSON.parse(Buffer.from(res.headers.get(name) ?? '', 'base64').toString()); } catch { return {}; }
+  };
+  const settled = read('PAYMENT-RESPONSE');
+  const reason = settled.errorMessage ?? settled.errorReason ?? read('PAYMENT-REQUIRED').error ?? `HTTP ${res.status}`;
+  console.error('x402 payment failed:', reason);
+  return `The paging payment did not go through (${reason}). David was not called. You can try again.`;
+}
+
 /** The demo bot. Its answer and confidence are scripted; its payment is real. */
 export function supportBot({ secret, endpoint }) {
   const reply = {
@@ -59,10 +72,7 @@ export function supportBot({ secret, endpoint }) {
   return async function escalateIfUnsure() {
     if (reply.confidence >= CONFIDENCE_FLOOR) return { escalated: false, reply };
     const res = await payingFetch(endpoint, { method: 'POST' });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error ?? 'The x402 payment did not go through. No fee was charged.');
-    }
+    if (!res.ok) throw new Error(await explain(res));
     return { escalated: true, reply };
   };
 }

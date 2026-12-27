@@ -23,7 +23,7 @@ const IDLE = {
 
 export class CallDesk {
   /**
-   * @param chain   escrow functions: checkStart, startCall, endCall, claimTimeout, flagDispute, getCall
+   * @param chain   escrow functions: checkStart, prepareStart, endCall, claimTimeout, flagDispute, getCall
    * @param notify  called with (eventName, state) after every change
    * @param save    called with a history row when a call starts, settles or is flagged
    */
@@ -63,6 +63,8 @@ export class CallDesk {
 
   ring(extra = {}) {
     this.#need('checking');
+    // Sign the deposit while David reads the case. Nothing is sent unless he accepts.
+    this.sendStart = this.chain.prepareStart(this.call.source, TERMS);
     this.#set('INCOMING_CALL', { phase: 'ringing', ...extra });
   }
 
@@ -81,7 +83,7 @@ export class CallDesk {
     this.#need('ringing');
     this.#set('CALL_CONNECTING', { phase: 'connecting' });
     try {
-      const { hash, result, closedAt } = await this.chain.startCall(this.call.source, TERMS);
+      const { hash, result, closedAt } = await this.sendStart();
       this.liveSince = this.now();
       const callId = Number(result);
       const deposit = Math.max(TERMS.ratePerSec * TERMS.maxSecs, TERMS.minFee);

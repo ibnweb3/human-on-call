@@ -3,10 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { Address, Asset, BASE_FEE, Keypair, Operation, rpc, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Address, Asset, BASE_FEE, Keypair, Operation, rpc } from '@stellar/stellar-sdk';
 import { loadEnv, saveEnv } from './env.js';
 import {
-  arg, escrow, explorer, HORIZON_URL, invoke, PASSPHRASE, send, server, toUnits, USDC, USDC_CONTRACT, usdcBalance,
+  arg, buildTx, escrow, explorer, HORIZON_URL, invoke, send, server, toUnits, txContext, USDC, USDC_CONTRACT, usdcBalance,
 } from './stellar.js';
 
 const WASM = new URL('../contracts/escrow/human_on_call.wasm', import.meta.url);
@@ -20,18 +20,14 @@ const ALLOWANCE = 500;
 const ALLOWANCE_LEDGERS = 500_000; // about 29 days
 
 async function submit(source, signers, ops) {
-  const tx = new TransactionBuilder(await server.getAccount(source.publicKey()), {
-    fee: String(Number(BASE_FEE) * 10), networkPassphrase: PASSPHRASE,
-  });
-  ops.forEach((op) => tx.addOperation(op));
-  return send(tx.setTimeout(60).build(), ...signers);
+  const { account, maxTime } = await txContext(source.publicKey());
+  return send(buildTx(account, ops, { maxTime, fee: String(Number(BASE_FEE) * 10) }), ...signers);
 }
 
 async function deployContract(deployer, log) {
   const run = async (op) => {
-    const tx = new TransactionBuilder(await server.getAccount(deployer.publicKey()), {
-      fee: BASE_FEE, networkPassphrase: PASSPHRASE,
-    }).addOperation(op).setTimeout(60).build();
+    const { account, maxTime } = await txContext(deployer.publicKey());
+    const tx = buildTx(account, op, { maxTime });
     const sim = await server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
     return send(rpc.assembleTransaction(tx, sim).build(), deployer);

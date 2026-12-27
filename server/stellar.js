@@ -59,11 +59,23 @@ export const arg = {
   bool: (b) => nativeToScVal(b),
 };
 
-const buildTx = (account, op) =>
-  new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
-    .addOperation(op)
-    .setTimeout(60)
-    .build();
+export function buildTx(account, ops, { maxTime, fee = BASE_FEE }) {
+  const builder = new TransactionBuilder(account, {
+    fee, networkPassphrase: PASSPHRASE, timebounds: { minTime: 0, maxTime },
+  });
+  [ops].flat().forEach((op) => builder.addOperation(op));
+  return builder.build();
+}
+
+/**
+ * What a new transaction needs: the sender's account and an expiry time. The expiry uses
+ * the network's clock, because a computer clock that runs a few minutes slow would make
+ * Stellar reject everything as too late.
+ */
+export async function txContext(address, validSecs = 120) {
+  const [account, ledger] = await Promise.all([server.getAccount(address), server.getLatestLedger()]);
+  return { account, maxTime: Number(ledger.closeTime) + validSecs };
+}
 
 async function simulate(tx) {
   const sim = await server.simulateTransaction(tx);
@@ -75,7 +87,7 @@ async function simulate(tx) {
 export async function view(contractId, method, ...args) {
   // Nothing is submitted, so any well-formed account works as the source.
   const source = new Account(USDC.getIssuer(), '0');
-  const sim = await simulate(buildTx(source, new Contract(contractId).call(method, ...args)));
+  const sim = await simulate(buildTx(source, new Contract(contractId).call(method, ...args), { maxTime: 0 }));
   return scValToNative(sim.result.retval);
 }
 
@@ -87,37 +99,62 @@ const inOrder = (job) => {
   return run;
 };
 
+/** `refused` on an error means the transaction certainly had no effect. */
+const failure = (message, refused) => Object.assign(new Error(message), { refused });
+
 export async function send(tx, ...signers) {
   tx.sign(...signers);
   const sent = await server.sendTransaction(tx);
-  if (sent.status !== 'PENDING') throw new Error(`Stellar did not accept the transaction (${sent.status}).`);
+  if (sent.status !== 'PENDING') throw failure(`Stellar did not accept the transaction (${sent.status}).`, true);
   const done = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 500 });
-  if (done.status !== 'SUCCESS') throw new Error(`Transaction ${sent.hash} ended as ${done.status}.`);
+  if (done.status === 'FAILED') throw failure(`Transaction ${sent.hash} failed.`, true);
+  if (done.status !== 'SUCCESS') throw failure(`No result yet for transaction ${sent.hash}.`, false);
   return { hash: sent.hash, result: done.returnValue && scValToNative(done.returnValue), closedAt: Number(done.createdAt) };
 }
 
 /**
- * Call a contract. `relayer` is the transaction source and pays the fee. `signer`
- * (optional) approves this one exact call with an auth entry: no gas, no wallet popup.
+ * Build a contract call, ready to send. `relayer` is the transaction source and pays the
+ * fee. `signer` (optional) approves this one exact call with an auth entry: no gas, no
+ * wallet popup.
  */
-export function invoke({ relayer, signer, contractId, method, args }) {
-  return inOrder(async () => {
-    const op = new Contract(contractId).call(method, ...args);
-    const account = await server.getAccount(relayer.publicKey());
-    let tx = buildTx(account, op);
-    let sim = await simulate(tx);
+async function prepare({ relayer, signer, contractId, method, args }, validSecs) {
+  const { account, maxTime } = await txContext(relayer.publicKey(), validSecs);
+  const sequence = account.sequenceNumber(); // building a transaction advances the account object
+  let tx = buildTx(account, new Contract(contractId).call(method, ...args), { maxTime });
+  let sim = await simulate(tx);
 
-    if (signer) {
-      const validUntil = sim.latestLedger + 24; // about two minutes
-      const auth = await Promise.all(
-        sim.result.auth.map((entry) => authorizeEntry(entry, signer, validUntil, PASSPHRASE)),
-      );
-      // Simulate again with the signatures in place, so the fee covers checking them.
-      const signedOp = Operation.invokeHostFunction({ func: tx.operations[0].func, auth });
-      tx = buildTx(await server.getAccount(relayer.publicKey()), signedOp);
-      sim = await simulate(tx);
+  if (signer) {
+    const validUntil = sim.latestLedger + Math.ceil(validSecs / 5);
+    const auth = await Promise.all(
+      sim.result.auth.map((entry) => authorizeEntry(entry, signer, validUntil, PASSPHRASE)),
+    );
+    // Simulate again with the signatures in place, so the fee covers checking them.
+    const signedOp = Operation.invokeHostFunction({ func: tx.operations[0].func, auth });
+    tx = buildTx(new Account(relayer.publicKey(), sequence), signedOp, { maxTime });
+    sim = await simulate(tx);
+  }
+  return rpc.assembleTransaction(tx, sim).build();
+}
+
+export const invoke = (call) => inOrder(async () => send(await prepare(call, 120), call.relayer));
+
+/**
+ * Start preparing a call now and send it later with the returned function. If the prepared
+ * version is refused (it went stale), it is built again. An unknown outcome is not retried,
+ * so nothing can be sent twice.
+ */
+function invokeLater(call) {
+  const ready = inOrder(() => prepare(call, 300)).catch(() => null);
+  return () => inOrder(async () => {
+    const tx = await ready;
+    if (tx) {
+      try {
+        return await send(tx, call.relayer);
+      } catch (e) {
+        if (!e.refused) throw e;
+      }
     }
-    return send(rpc.assembleTransaction(tx, sim).build(), relayer);
+    return send(await prepare(call, 120), call.relayer);
   });
 }
 
@@ -145,6 +182,10 @@ export function escrow(env) {
     /** Throws the contract's own reason if this agent could not start a call right now. */
     checkStart: (agent, terms) => view(contractId, 'start_call', ...startArgs(agent, terms)),
     startCall: (agent, terms) => run(agent, 'start_call', ...startArgs(agent, terms)),
+    /** Signs the start in advance, so the call connects faster. Returns a function that sends it. */
+    prepareStart: (agent, terms) => invokeLater({
+      relayer: keys.relayer, signer: keys[agent], contractId, method: 'start_call', args: startArgs(agent, terms),
+    }),
     endCall: (caller, id) => run(caller, 'end_call', arg.address(address[caller]), arg.u64(id)),
     claimTimeout: (id) => run(null, 'claim_timeout', arg.u64(id)),
     flagDispute: (agent, id) => run(agent, 'flag_dispute', arg.u64(id)),
