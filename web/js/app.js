@@ -638,7 +638,7 @@ const drawSwitch = () => [['customer', 'Customer'], ['expert', 'Expert']].map(([
 const drawMore = () => `${drawPlay(esc(expertFirst()), config.company.cases[0])}
   <div class="why cream">${PILES}<h2>Every case shows you what to fix</h2>
     <p>The questions your AI can’t answer are the ones your product should. Your page groups them by problem, with your customers’ own words and your expert’s note on what caused it. Start with the tallest pile. <a href="#company" data-ctab="fix">See what to fix</a></p></div>
-  <div class="why blue">${SITE}<h2>Add it to any site in three steps</h2><ol>
+  <div class="why dark">${SITE}<h2>Add it to any site in three steps</h2><ol>
     <li><b>Say what you do.</b> Your name, the questions the AI can answer, and the problems that need a person.</li>
     <li><b>Paste one line.</b> It works on any website you can edit, and the page tells you when it’s connected.</li>
     <li><b>Send your expert their link.</b> Customers reach them when the AI is stuck.</li></ol>

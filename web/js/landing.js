@@ -45,10 +45,10 @@ const slider = (id, label, min, max, step) => `<div class="slide"><label for="s-
   <input type="range" id="s-${id}" data-slide="${id}" min="${min}" max="${max}" step="${step}" value="${set[id]}"></div>`;
 
 // An idle day is an empty chair. A day with a case has the expert in it.
-const CHAIR = `<svg viewBox="0 0 64 46" aria-hidden="true"><g fill="#d8cbab"><rect x="23" y="9" width="18" height="19" rx="6"/><rect x="19" y="26" width="26" height="6" rx="3"/><path d="M30.500 32h3v7h-3zM22 39h20v3H22z"/></g></svg>`;
-const EXPERT = `<svg viewBox="0 0 64 46" aria-hidden="true"><path d="M14 46c0-12 7-18 18-18s18 6 18 18z" fill="#17523b"/><path d="M28 24h8v7a4 4 0 0 1-8 0z" fill="#a8683f"/><circle cx="32" cy="18" r="8.5" fill="#c07d4f"/><path d="M23 18c-1-9 4-12.500 9-12.500S42 9 41 18c-2-4-4-5.500-9-5.500S25 14 23 18z" fill="#171716"/><path d="M21 37h22l2 9H19z" fill="#fff9ec"/></svg>`;
+const CHAIR = `<svg viewBox="0 0 64 46" aria-hidden="true"><g fill="#cfc8b6"><rect x="23" y="9" width="18" height="19" rx="6"/><rect x="19" y="26" width="26" height="6" rx="3"/><path d="M30.500 32h3v7h-3zM22 39h20v3H22z"/></g></svg>`;
+const EXPERT = `<svg viewBox="0 0 64 46" aria-hidden="true"><path d="M14 46c0-12 7-18 18-18s18 6 18 18z" fill="#fff"/><path d="M28 24h8v7a4 4 0 0 1-8 0z" fill="#a8683f"/><circle cx="32" cy="18" r="8.5" fill="#c07d4f"/><path d="M23 18c-1-9 4-12.500 9-12.500S42 9 41 18c-2-4-4-5.500-9-5.500S25 14 23 18z" fill="#171716"/><path d="M21 37h22l2 9H19z" fill="#171716"/></svg>`;
 
-const drawMonth = () => `<section class="play green" aria-labelledby="month-title">
+const drawMonth = () => `<section class="play" aria-labelledby="month-title">
   <div class="stack"><h2 id="month-title">The problem with paying by the month</h2>
     <p>Some questions need an expert: a transfer on hold, a medical bill, a contract. They don’t come all day, but a monthly salary runs all day.</p>
     <p>Every empty chair is a day you paid for and nobody needed help. Tap a day to add a case, and put in your own numbers.</p>
@@ -129,23 +129,23 @@ const COINS = 12; // ten cents each: seven for the chat, five for the call
 const jar = () => {
   const coins = Array.from({ length: COINS }, (_, i) => {
     const row = Math.floor(i / 4);
-    return `<ellipse class="coin" cx="${55 + (i % 4) * 26 + (row % 2) * 4}" cy="${170 - row * 25}" rx="12" ry="12" fill="${i < 7 ? '#17523b' : '#ee7650'}"/>`;
+    return `<ellipse class="coin" cx="${55 + (i % 4) * 26 + (row % 2) * 4}" cy="${170 - row * 25}" rx="12" ry="12" fill="${i < 7 ? '#0a58bd' : '#8fb3e3'}"/>`;
   }).join('');
-  return `<svg class="jar" viewBox="0 0 190 200" aria-hidden="true"><rect x="28" y="38" width="134" height="150" rx="26" fill="#fff9ec"/>${coins}
+  return `<svg class="jar" viewBox="0 0 190 200" aria-hidden="true"><rect x="28" y="38" width="134" height="150" rx="26" fill="#fff"/>${coins}
     <rect class="lid" x="40" y="18" width="110" height="24" rx="8" fill="#171716"/></svg>`;
 };
 const key = (color, what, amount, id) => `<p class="key-line"><i style="background:${color}"></i>${what}, <b class="num">${amount}</b> <span class="small">${link(id, 'See it on Stellar')}</span></p>`;
 
 const STEPS = [
   ['You set the rate.', '$50 an hour or $1,000, it’s your deal. It starts when your expert accepts it.', () => `
-    <div class="tag-card"><p>Kola Shoes offered Bisi</p><p class="huge num">$60 <span>an hour</span></p><span class="stamp green-ink">Accepted</span></div>
+    <div class="tag-card"><p>Kola Shoes offered Bisi</p><p class="huge num">$60 <span>an hour</span></p><span class="stamp">Accepted</span></div>
     <p class="small">${link('rate', 'See it on Stellar')}</p>`],
   ['Earnings add up.', 'Each case goes on your expert’s balance, locked on Stellar so they know it’s there.', () => `
     <div class="jar-row">${jar()}<div class="stack"><p>Bisi’s balance</p><p class="huge num" data-count="${chatPay + callPay}">${usd(chatPay + callPay)}</p>
-    ${key('#17523b', 'Chat, 28 words', usd(chatPay), 'chat')}${key('#ee7650', 'Call, 30 seconds', usd(callPay), 'call')}</div></div>`],
+    ${key('#0a58bd', 'Chat, 28 words', usd(chatPay), 'chat')}${key('#8fb3e3', 'Call, 30 seconds', usd(callPay), 'call')}</div></div>`],
   ['You review and approve.', 'Read what they did, hold anything that looks wrong, and pay the rest in one click.', () => `
     <div class="receipt"><p><b>Kola Shoes</b><span>Order never arrived</span></p><p><span>Chat, 28 words</span><span class="num">${usd(chatPay)}</span></p><p><span>Call, 30 seconds</span><span class="num">${usd(callPay)}</span></p>
-      <p class="total"><b>To Bisi</b><b class="num">${usd(chatPay + callPay)}</b></p><span class="stamp red-ink">Paid</span></div>
+      <p class="total"><b>To Bisi</b><b class="num">${usd(chatPay + callPay)}</b></p><span class="stamp">Paid</span></div>
     <p class="small">${link('paid', 'See the payment on Stellar')}</p>`],
   ['Nobody gets stuck.', 'If you haven’t reviewed a month seven days after it ends, your expert can collect it.', () => `
     <p class="lead-line">The founder forgets to look.</p>
@@ -154,7 +154,7 @@ const STEPS = [
 ];
 let step = 0;
 
-const drawSteps = () => `<section class="play gold" aria-labelledby="steps-title">
+const drawSteps = () => `<section class="play" aria-labelledby="steps-title">
   <div><h2 id="steps-title">How the month works</h2>
     <div class="steps" role="tablist" aria-label="How the month works" aria-orientation="vertical">${STEPS.map(([title, body], i) => `
       <button type="button" role="tab" id="step-${i}" data-step="${i}" aria-controls="step-panel"><b>${title}</b><span>${body}</span></button>`).join('')}</div></div>
@@ -175,7 +175,7 @@ function showStep(i, moving = true) {
   if (!moving || still()) return;
   [...panel.children].forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: n * 80, easing: SPRING, fill: 'backwards' }));
   const each = (sel, frames, options) => $$(sel, panel).forEach((el, n) => el.animate(frames, { easing: EASE, fill: 'backwards', ...options, delay: options.delay + n * (options.gap ?? 0) }));
-  each('.week i', [{ background: '#fff9ec', color: '#171716', transform: 'rotateX(80deg)' }, { transform: 'none' }], { duration: 260, delay: 250, gap: 170 });
+  each('.week i', [{ background: '#fff', color: '#171716', transform: 'rotateX(80deg)' }, { transform: 'none' }], { duration: 260, delay: 250, gap: 170 });
   each('.coin', [{ transform: 'translateY(-190px)', opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'none' }], { duration: 480, delay: 150, gap: 65, easing: 'cubic-bezier(.5, 0, .8, 1.2)' });
   each('.lid', [{ transform: 'translate(46px, -44px) rotate(24deg)' }, { transform: 'none' }], { duration: 260, delay: 1500 });
   each('.stamp', [{ opacity: 0, transform: 'rotate(8deg) scale(2.6)' }, { opacity: 1, transform: 'rotate(-9deg) scale(1)' }], { duration: 240, delay: 700, easing: 'cubic-bezier(.5, 0, .9, .6)' });
@@ -211,17 +211,17 @@ const drawLimit = (first, job) => {
   limitSecs = job.maxCallSecs;
   const limit = limitSecs / 60;
   const ticks = Array.from({ length: 21 }, (_, i) => `<path d="M${spot(i, 122)}L${spot(i, i % 5 ? 116 : 108)}"/>`).join('');
-  return `<section class="play coral" aria-labelledby="limit-title">
+  return `<section class="play" aria-labelledby="limit-title">
   <div class="stack"><h2 id="limit-title">What stops an expert dragging it out</h2>
     <p><b>A limit for each kind of problem.</b> Only that much is locked, so the contract can’t pay more.</p>
     <p><b>Chat first.</b> A call starts only after both have written, and only if both agree.</p>
     <p><b>The customer says if it was solved.</b> You see that, and the whole conversation, before you pay.</p></div>
   <div class="paper dial-box"><p><b>Try to overcharge.</b> Keep the call going past its limit.</p>
     <svg class="dial" viewBox="0 0 400 222" role="img" aria-label="A meter that stops paying at ${count(limit, 'minute')}">
-      ${arc('stroke="#eadfc4"')}${arc('id="dial-pay" stroke="#17523b" stroke-dasharray="0 40"')}
+      ${arc('stroke="#e4dfd0"')}${arc('id="dial-pay" stroke="#0a58bd" stroke-dasharray="0 40"')}
       <g stroke="#171716" stroke-width="2.5" stroke-linecap="round">${ticks}</g>
       <path d="M${spot(limit, 124)}L${spot(limit, 184)}" stroke="#d5403a" stroke-width="7" stroke-linecap="round"/>
-      <g id="needle"><path d="M194.500 200L200 62l5.500 138z" fill="#171716"/></g><circle cx="200" cy="200" r="15" fill="#171716"/><circle cx="200" cy="200" r="5" fill="#f3b93f"/>
+      <g id="needle"><path d="M194.500 200L200 62l5.500 138z" fill="#171716"/></g><circle cx="200" cy="200" r="15" fill="#171716"/><circle cx="200" cy="200" r="5" fill="#fff"/>
     </svg>
     <div class="dial-read"><p class="huge num" id="meter-pay"></p><p id="meter-note"></p></div>
     ${slider('call', `${first} stays on the call`, 0, MOST_MINUTES, 0.5)}
@@ -287,7 +287,7 @@ const arrivals = new IntersectionObserver((all) => all.forEach(({ target, isInte
 const bubble = (x, y, color) => `<path fill="${color}" d="M${x + 12} ${y}h56a12 12 0 0 1 12 12v8a12 12 0 0 1-12 12H${x + 26}l-10 9v-9h-4a12 12 0 0 1-12-12v-8a12 12 0 0 1 12-12z"/>`;
 const pile = (x, n, color) => Array.from({ length: n }, (_, i) => bubble(x + (i % 2) * 8, 126 - i * 38, color)).join('');
 
-export const PILES = `<svg class="piles" viewBox="0 0 330 172" aria-hidden="true">${pile(10, 4, '#ee7650')}${pile(120, 2, '#f3b93f')}${pile(230, 1, '#17523b')}</svg>`;
+export const PILES = `<svg class="piles" viewBox="0 0 330 172" aria-hidden="true">${pile(10, 4, '#0a58bd')}${pile(120, 2, '#8fb3e3')}${pile(230, 1, '#cfc8b6')}</svg>`;
 
 export const SITE = `<div class="site-art" aria-hidden="true"><p><i></i><i></i><i></i></p>
   <code class="code-line">&lt;script src="…/widget.js"&gt;</code><b></b><b></b><b></b><span class="pop-in">Need help?</span></div>`;
