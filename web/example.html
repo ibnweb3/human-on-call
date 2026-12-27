@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sample Pay: transfer TX-8841</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font: 16px/1.5 Georgia, serif; color: #14283c; background: #eef3f7; }
+    body { margin: 0; font: 16px/1.5 Georgia, serif; color: #14283c; background: #eef3f7; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
     header { padding: 18px 24px; background: #123a5e; color: #fff; font-size: 20px; }
     main { max-width: 640px; margin: 0 max(0px, calc(50vw - 560px)); padding: 40px 20px 120px; }
     h1 { margin: 0 0 20px; font-size: 28px; line-height: 1.2; }
@@ -16,7 +16,8 @@
     dl div + div { border-top: 1px solid #e1e9f0; }
     dt { color: #51677b; } dd { margin: 0; text-align: right; }
     aside { margin-top: 32px; font-size: 14px; color: #51677b; }
-    a { color: inherit; }
+    a { color: inherit; text-underline-offset: 3px; }
+    a:focus-visible { outline: none; box-shadow: 0 0 0 2px #eef3f7, 0 0 0 4px #123a5e; border-radius: 3px; }
   </style>
 </head>
 <body>
@@ -34,7 +35,9 @@
   </main>
   <script>
     // From the setup page, this shows your own company instead of the sample one.
-    const own = new URLSearchParams(location.search).get('name');
+    const params = new URLSearchParams(location.search);
+    const own = params.get('name');
+    const c = params.get('c');
     if (own) {
       document.title = `${own}: test page`;
       document.querySelector('header').textContent = own;
@@ -43,7 +46,7 @@
       document.querySelector('aside').firstChild.textContent = 'The chat button is your own Human on Call. ';
     }
     const line = document.createElement('script');
-    line.src = '/widget.js';
+    line.src = c ? `/widget.js?c=${encodeURIComponent(c)}` : '/widget.js';
     if (!own) Object.assign(line.dataset, { name: 'Amara Okafor', reference: 'TX-8841', color: '#123a5e' });
     document.body.append(line);
   </script>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeAssistant } from './assistant.js';
+import { Chats } from './chats.js';
 import { buildCompany, cleanSetup } from './company.js';
 
 const form = {
@@ -32,4 +33,16 @@ test('the built-in helper answers what the company wrote and hands over the rest
   const lost = await ask('My order never came');
   assert.deepEqual([lost.handoff, lost.case], [true, 'p1']);
   assert.equal((await ask('do you sell socks')).handoff, true);
+});
+
+test('changing the setup never wipes a customer\'s chat', () => {
+  const [first, second] = ['Kola Shoes', 'Kola Shoes Ltd'].map((name) => buildCompany(cleanSetup({ ...form, name })));
+  const chats = new Chats({ company: first, assistant: null, notify: () => {} });
+  const [busy, quiet] = [1, 2].map((n) => chats.join(`00000000-0000-4000-8000-00000000000${n}`));
+  busy.messages.push({ from: 'customer', text: 'Hello', at: 0 });
+  chats.use(second);
+  assert.equal(busy.messages.length, 2);
+  assert.match(quiet.messages[0].text, /Kola Shoes Ltd/);
+  chats.use(second, { restart: true });
+  assert.equal(busy.messages.length, 1);
 });

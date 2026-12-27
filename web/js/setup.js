@@ -29,10 +29,23 @@ export function setField({ dataset: { f }, value }) {
   const [holder, key] = at(f);
   holder[key] = value;
 }
+export function clampField(el) {
+  const f = el.dataset.f;
+  if (!f) return;
+  const bounds = f.endsWith('.maxWords') ? [10, 300, 100] : f.endsWith('.maxMinutes') ? [1, 8, 4] : null;
+  if (!bounds) return;
+  const [min, max, usual] = bounds;
+  const n = Number(el.value);
+  const clean = Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, Math.round(n))) : usual;
+  const [holder, key] = at(f);
+  holder[key] = clean;
+  el.value = String(clean);
+}
 export function fillFields(root) {
   for (const el of root.querySelectorAll('[data-f]')) {
     const [holder, key] = at(el.dataset.f);
-    if (el.value !== String(holder[key])) el.value = holder[key];
+    const val = holder[key] ?? '';
+    if (el.value !== String(val)) el.value = val;
   }
 }
 export function addRow(kind) {
@@ -47,28 +60,33 @@ const field = (f, label, { hint = '', type = 'text', attrs = '', tag = 'input' }
 const step = (n, title, line, body) => `<section class="step"><h2><span>${n}</span>${title}</h2><p class="muted">${line}</p>${body}</section>`;
 const remove = (kind, i, what) => `<button type="button" class="link" data-remove="${kind}.${i}" aria-label="Remove ${what} ${i + 1}">Remove</button>`;
 
+const SAMPLE_QA = [
+  ['How long does delivery take?', 'Two to four days in Lagos, and up to a week elsewhere.'],
+  ['What is your return policy?', 'Unused items can be returned within 14 days with your order number.'],
+];
+
 export const drawForm = () => `
   ${step(1, 'Your company', 'What customers see on the chat.', `<div class="fields three">
-    ${field('name', 'Company name', { attrs: 'maxlength="40"' })}
-    ${field('label', 'Button text', { attrs: 'maxlength="30"' })}
+    ${field('name', 'Company name', { attrs: 'maxlength="40" placeholder="e.g. Kola Shoes" required' })}
+    ${field('label', 'Button text', { attrs: 'maxlength="30" placeholder="Need help?"' })}
     ${field('color', 'Button color', { type: 'color' })}</div>`)}
   ${step(2, 'Questions the AI can answer', 'It uses only what you write here. Anything else goes to your expert.', `
     ${form.articles.map((_, i) => `<div class="item"><div class="fields">
-      ${field(`articles.${i}.q`, 'Question', { attrs: `maxlength="120" ${i ? '' : 'placeholder="How long does delivery take?"'}` })}
-      ${field(`articles.${i}.a`, 'Answer', { tag: 'textarea', attrs: `maxlength="600" ${i ? '' : 'placeholder="Two to four days in Lagos, and up to a week elsewhere."'}` })}</div>
+      ${field(`articles.${i}.q`, 'Question', { attrs: `maxlength="120"${SAMPLE_QA[i] ? ` placeholder="${SAMPLE_QA[i][0]}"` : ''}` })}
+      ${field(`articles.${i}.a`, 'Answer', { tag: 'textarea', attrs: `maxlength="600"${SAMPLE_QA[i] ? ` placeholder="${SAMPLE_QA[i][1]}"` : ''}` })}</div>
       ${remove('articles', i, 'question')}</div>`).join('')}
     ${form.articles.length < LIMITS.articles ? '<button type="button" class="btn" data-add="articles">Add a question</button>' : ''}`)}
   ${step(3, 'Problems that need a person', 'The AI hands these over. Each has a limit, so a case can’t cost more than you allow.', `
     ${form.problems.map((_, i) => `<div class="item"><div class="fields">
       ${field(`problems.${i}.title`, 'Problem', { attrs: `maxlength="60" ${i ? '' : 'placeholder="Order never arrived"'}` })}
       ${field(`problems.${i}.words`, 'Words customers use', { attrs: `maxlength="200" ${i ? '' : 'placeholder="missing, lost, never came"'}`, hint: 'Separate them with commas.' })}</div>
-      <div class="fields">${field(`problems.${i}.maxWords`, 'Longest chat, in words', { type: 'number', attrs: 'min="10" max="300" inputmode="numeric"' })}
-      ${field(`problems.${i}.maxMinutes`, 'Longest call, in minutes', { type: 'number', attrs: 'min="1" max="8" inputmode="numeric"' })}</div>
-      ${field(`problems.${i}.steps`, 'What your expert should do (optional)', { tag: 'textarea', attrs: 'maxlength="300"' })}
+      <div class="fields">${field(`problems.${i}.maxWords`, 'Longest chat, in words', { type: 'number', attrs: 'min="10" max="300" inputmode="numeric"', hint: '10 to 300 words.' })}
+      ${field(`problems.${i}.maxMinutes`, 'Longest call, in minutes', { type: 'number', attrs: 'min="1" max="8" inputmode="numeric"', hint: '1 to 8 minutes.' })}</div>
+      ${field(`problems.${i}.steps`, 'What your expert should do (optional)', { tag: 'textarea', attrs: `maxlength="300"${i ? '' : ' placeholder="Ask for the order number, check delivery status, then refund or resend."'}` })}
       ${remove('problems', i, 'problem')}</div>`).join('')}
     ${form.problems.length < LIMITS.problems ? '<button type="button" class="btn" data-add="problems">Add a problem</button>' : ''}`)}
   ${step(4, 'Your expert', 'The person who helps when the AI can’t. It can be you.', `<div class="fields">
-    ${field('expert.name', 'Name', { attrs: 'maxlength="40"' })}
+    ${field('expert.name', 'Expert name', { attrs: 'maxlength="40" placeholder="e.g. Bisi Ade"' })}
     ${field('expert.role', 'Job title', { attrs: 'maxlength="40" placeholder="Support specialist"' })}</div>`)}`;
 
 export const PLACES = [

@@ -48,7 +48,6 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     return { ...state, ticket };
   }
   const viewsFor = (ws) => ({ state: ws.staff ? staffView() : null, mine: visitorView(ws.session, ws.staff) });
-  const chatFor = ({ messages, thinking, handoff, customer }) => ({ messages, thinking, handoff: Boolean(handoff), customer });
 
   let assistant = makeAssistant({ company, env });
   const chats = new Chats({
@@ -94,7 +93,7 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
   function treasuryFor(ws) {
     if (!(ws.staff || ws.owner)) return null;
     const calls = history.rows();
-    return { ...treasury, calls: ws.owner ? calls : calls.map(({ messages, ...row }) => row) };
+    return { ...treasury, ready: Boolean(chain), calls: ws.owner ? calls : calls.map(({ messages, ...row }) => row) };
   }
   function sendTreasury() {
     sockets().filter((c) => c.staff || c.owner).forEach((c) => send(c, { type: 'TREASURY', treasury: treasuryFor(c) }));
@@ -210,6 +209,7 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     async approve() { desk.approve(); },
     async note(_ws, { caseId, text }) { rowsOf(caseId); desk.addNote(caseId, text); },
     async acceptRate(ws, { perHour }) {
+      if (!chain) throw new Error('There is no rate offer to accept yet.');
       await chain.acceptRate(amount(perHour, 1, 2000));
       await done(ws, 'acceptRate');
     },
@@ -230,10 +230,11 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
   const forOwner = {
     /** Everything on the setup page. Applies at once, on every website that has this company's line. */
     async saveSetup(ws, { setup }) {
+      const restart = !saved.setup;
       saved.setup = cleanSetup(setup);
       company = buildCompany(saved.setup);
       assistant = makeAssistant({ company, env });
-      chats.use(company);
+      chats.use(company, { restart });
       store();
       sockets().forEach((c) => send(c, { type: 'CONFIG', config: configFor(c) }));
       send(ws, { type: 'ACTION_DONE', action: 'saveSetup' });
@@ -272,7 +273,7 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
   /** The chat and call that make up a case, optionally only those with a given pay status. */
   function rowsOf(caseId, ...pay) {
     const rows = history.rows().filter((r) => r.caseId === caseId && r.status === 'settled' && (!pay.length || pay.includes(r.pay)));
-    if (!rows.length) throw new Error('That case is not waiting for payment any more.');
+    if (!rows.length) throw new Error(pay.length ? 'That case is not waiting for payment any more.' : 'That case could not be found.');
     return rows;
   }
   /** One at a time, saving after each, so a failure half way leaves a true record. */

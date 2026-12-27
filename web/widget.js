@@ -24,21 +24,32 @@
       :host { all: initial; }
       button, .panel { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; }
       button { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px;
-        background: var(--hoc, #171716); color: #fff; font: 500 15px/1 system-ui, sans-serif; cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / .22); }
-      button:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 3px; }
-      .panel { width: 348px; height: min(540px, calc(100dvh - 40px)); border-radius: 18px; overflow: hidden; background: #f7f6f2;
+        background: var(--hoc, #171716); color: var(--hoc-ink, #fff); font: 500 15px/1 system-ui, sans-serif; cursor: pointer;
+        user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+        box-shadow: 0 6px 20px rgb(0 0 0 / .22); transition: transform .12s; }
+      button:active { transform: scale(.96); }
+      button:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 3px #fff, 0 0 0 5px #2f6fd0; }
+      .panel { width: min(348px, calc(100vw - 40px)); height: min(540px, calc(100dvh - 40px)); border-radius: 18px; overflow: hidden; background: #f7f6f2;
         box-shadow: 0 16px 48px rgb(0 0 0 / .26); }
       iframe { width: 100%; height: 100%; border: 0; display: block; }
       [hidden] { display: none; }
       @media (max-width: 480px) { .panel { inset: 0; width: 100%; height: 100dvh; border-radius: 0; } }
+      @media (prefers-reduced-motion: reduce) { button { transition: none; } }
     </style>
-    <button type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 4a8 8 0 0 0-6.900 12L4 20l4.100-1.100A8 8 0 1 0 12 4z"/></svg><span></span></button>
+    <button type="button" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 4a8 8 0 0 0-6.900 12L4 20l4.100-1.100A8 8 0 1 0 12 4z"/></svg><span></span></button>
     <div class="panel" role="dialog" hidden></div>`;
   const button = root.querySelector('button');
   const panel = root.querySelector('.panel');
   root.querySelector('span').textContent = label;
   panel.setAttribute('aria-label', label);
-  if (color) host.style.setProperty('--hoc', color);
+  if (color) {
+    host.style.setProperty('--hoc', color);
+    const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
+    if (hex) {
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      if (0.299 * r + 0.587 * g + 0.114 * b > 0.62) host.style.setProperty('--hoc-ink', '#171716');
+    }
+  }
 
   const tell = (message) => {
     if (ready) frame.contentWindow.postMessage({ hoc: true, ...message }, server);
@@ -56,18 +67,21 @@
     }
     panel.hidden = false;
     button.hidden = true;
+    button.setAttribute('aria-expanded', 'true');
     remember(true);
     if (ready) frame.focus();
   }
   function close() {
+    if (panel.hidden) return;
     panel.hidden = true; // the frame stays, so a live call keeps going
     button.hidden = false;
+    button.setAttribute('aria-expanded', 'false');
     remember(false);
     button.focus();
   }
 
   button.addEventListener('click', open);
-  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) close(); });
   window.addEventListener('message', (e) => {
     if (e.origin !== server || !frame || e.source !== frame.contentWindow || !e.data?.hoc) return;
     if (e.data.type === 'close') close();

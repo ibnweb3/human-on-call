@@ -12,6 +12,13 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
+  <script>
+    (() => {
+      const v = location.pathname === '/widget' ? 'widget' : location.hash.slice(1).split('/')[0];
+      document.body.dataset.view = ['customer', 'expert', 'company', 'setup', 'widget'].includes(v) ? v : 'both';
+      document.body.dataset.side = 'customer';
+    })();
+  </script>
   <p id="notice" class="notice" role="alert" hidden></p>
   <p id="announce" class="sr" aria-live="polite"></p>
 
@@ -38,7 +45,7 @@
                 <i class="island"></i>
                 <svg viewBox="0 0 46 12" width="42" height="11" fill="currentColor"><path d="M0 8h2.5v4H0zM4 5.5h2.5V12H4zM8 3h2.5v9H8zM12 0h2.5v12H12z"/><rect x="21.5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".45"/><rect x="23" y="2" width="16" height="8" rx="1.8"/><path d="M44 4v4c1.300-.4 1.300-3.600 0-4z" opacity=".5"/></svg>
               </div>
-              <div id="view-customer" class="phone-screen"></div>
+              <div id="view-customer" class="phone-screen"><p class="empty muted">Connecting…</p></div>
               <i class="home" aria-hidden="true"></i>
             </div>
           </div>
@@ -52,21 +59,21 @@
               <span class="address" id="address"></span>
               <a class="pop" href="#expert" target="_blank" rel="noopener" aria-label="Open the expert side in its own window" title="Open in its own window"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
             </div>
-            <div id="view-expert"></div>
+            <div id="view-expert"><p class="empty muted">Connecting…</p></div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="side-company" aria-label="Company page">
-      <div class="window"><div id="view-company"></div></div>
+    <section class="side-company" aria-label="Founder’s page">
+      <div class="window"><div id="view-company"><p class="empty muted">Connecting…</p></div></div>
     </section>
 
     <section class="side-setup" aria-labelledby="setup-title">
       <div class="setup-intro"><h1 id="setup-title">Add Human on Call to your site</h1>
-        <p class="muted">Four short steps, one line to paste. It takes about five minutes and works on any website you can edit.</p></div>
+        <p class="muted">Four short sections, one line to paste. It takes about five minutes and works on any website you can edit.</p></div>
       <div class="setup">
-        <div><div id="setup-form"></div><div id="setup-rate"></div></div>
+        <div><div id="setup-form"><p class="empty muted">Loading setup…</p></div><div id="setup-rate"></div></div>
         <aside id="setup-side"></aside>
       </div>
     </section>

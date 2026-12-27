@@ -16,10 +16,21 @@ export class Chats {
     this.all = new Map();
   }
 
-  /** The company changed its settings. Chats nobody has written in yet get the new greeting. */
-  use(company) {
+  /**
+   * The company changed its settings. Chats nobody has written in yet get the new greeting, and a
+   * customer's own chat is never touched. `restart` is for the first setup, when the sample company's chats end.
+   */
+  use(company, { restart = false } = {}) {
     this.company = company;
     for (const chat of this.all.values()) {
+      if (restart) {
+        chat.messages = [{ from: 'assistant', text: company.greeting, at: this.now() }];
+        chat.handoff = null;
+        chat.thinking = false;
+        chat.questions = 0;
+        this.notify(chat);
+        continue;
+      }
       if (chat.messages.length > 1) continue;
       chat.messages[0].text = company.greeting;
       this.notify(chat);

@@ -5,7 +5,7 @@ import { CallAudio } from './webrtc.js';
 import { sampleId, shrink } from './photo.js';
 import { animate, bump, snapshot } from './motion.js';
 import { countWords } from './words.js';
-import { addRow, drawForm, fillFields, loadSetup, PLACES, removeRow, setField, setupForm } from './setup.js';
+import { addRow, clampField, drawForm, fillFields, loadSetup, PLACES, removeRow, setField, setupForm } from './setup.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -21,7 +21,12 @@ let treasury = null;
 let config = null;
 let receivedAt = 0;
 let busy = null; // action waiting on the server
+let busyKey = null; // specific button waiting on the server
 let finding = false; // asked for an expert, and the server is still paying to page them
+let joinedView = null; // view confirmed by the server's latest JOINED message
+let copiedKey = null;
+let copiedTimer = 0;
+let setupTimer = 0;
 let expertTab = 'live';
 let companyTab = 'review';
 let editRate = false; // the company is changing the hourly rate
@@ -32,7 +37,7 @@ const audio = { customer: { status: 'off' }, expert: { status: 'off' } };
 const drafts = { expert: '', customer: '' };
 let side = 'customer'; // which side a narrow screen shows
 
-const elapsedNow = (s) => s.elapsed + (performance.now() - receivedAt) / 1000;
+const elapsedNow = (s) => Math.max(0, s.phase === 'active' ? s.elapsed + (performance.now() - receivedAt) / 1000 : s.elapsed);
 const most = (terms) => cost(terms.maxUnits, terms); // what the contract locks
 const atLimit = (s) => unitsNow(s) >= s.terms.maxUnits;
 const earnedInAll = (s) => s.receipt.earned + (s.chatPart?.earned ?? 0);
@@ -73,11 +78,13 @@ const face = (who, size, customer) => {
   else if (who === 'expert') return `<img class="face" src="img/${esc(photo)}${size > 30 ? '-large' : ''}.jpg" width="${size}" height="${size}" alt="${esc(expertName())}">`;
   if (who === 'assistant') return `<span class="bot">${icon('bot', 18)}</span>`;
   if (customer.photo) return `<img class="face" src="${esc(customer.photo)}" width="${size}" height="${size}" alt="${esc(customer.name)}">`;
-  return `<span class="face letter" style="width:${size}px;height:${size}px;font-size:${size * 0.42}px" aria-hidden="true">${esc(customer.name[0]?.toUpperCase())}</span>`;
+  return `<span class="face letter" style="width:${size}px;height:${size}px;font-size:${size * 0.42}px" aria-hidden="true">${esc((customer?.name?.trim()[0] || '?').toUpperCase())}</span>`;
 };
 
-const button = (action, label, kind = '', attrs = '') =>
-  `<button type="button" class="btn ${kind}" data-action="${action}" ${busy ? 'disabled' : ''} ${attrs}>${busy === action ? 'One moment…' : label}</button>`;
+const button = (action, label, kind = '', attrs = '', key = action, wait = 'One moment…') =>
+  `<button type="button" class="btn ${kind}" data-action="${action}" data-key="${key}" ${busy ? 'disabled' : ''} ${attrs}>${busyKey === key ? wait : label}</button>`;
+const localBtn = (action, label, kind = '', attrs = '') =>
+  `<button type="button" class="btn ${kind}" data-action="${action}" ${attrs}>${label}</button>`;
 
 const wave = (role) => `<span class="wave" data-wave="${role}" aria-hidden="true">${'<i></i>'.repeat(20)}</span>`;
 const stamp = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -85,7 +92,7 @@ const out = (hash, label) => `<a href="${txLink(hash)}" target="_blank" rel="noo
 
 /** Bubbles, like any messaging app: yours on the right, the other person on the left. */
 function messageList(viewer, messages, customer, { note = '', typing = false, words = false } = {}) {
-  const first = customer.name.split(' ')[0];
+  const first = (customer?.name || 'Guest').trim().split(/\s+/)[0] || 'Guest';
   const names = { customer: first, expert: expertFirst(), assistant: viewer === 'expert' ? 'AI assistant' : `${config.company.name} assistant` };
   const lines = messages.map((m, i) => {
     if (m.from === 'event') return `<li class="event">${esc(m.text)}</li>`;
@@ -122,7 +129,7 @@ function tellTyping(role) {
 
 const composer = (role, ready, { photo = false, tally = false } = {}) => `
   <form class="composer" data-composer="${role}">
-    ${photo ? `<button type="button" class="round" data-action="photo" aria-label="Send an ID or photo" ${ready ? '' : 'disabled'}>${icon('plus', 18)}</button>` : ''}
+    ${photo ? `<button type="button" class="round" data-action="photo" aria-label="${config.company.name === 'Sample Pay' ? 'Send an ID or photo' : 'Send a photo'}" ${ready ? '' : 'disabled'}>${icon('plus', 18)}</button>` : ''}
     <label class="sr" for="say-${role}">Message</label>
     <input id="say-${role}" maxlength="500" autocomplete="off" placeholder="Message" value="${esc(drafts[role])}">
     <button class="round send" aria-label="Send" ${ready ? '' : 'disabled'}>${icon('send', 18)}</button>
@@ -156,7 +163,7 @@ function bothWrote(s) {
   return ['customer', 'expert'].every((who) => since.some((m) => m.from === who));
 }
 
-const limitOf = (per, maxUnits) => most({ per, maxUnits, perHour: treasury.deal.perHour });
+const limitOf = (per, maxUnits, rate = treasury?.deal.perHour ?? 0) => most({ per, maxUnits, perHour: rate });
 
 /** The question on the screen of whoever was asked, or a short wait for whoever asked. */
 function drawCallOffer(role, s) {
@@ -164,42 +171,47 @@ function drawCallOffer(role, s) {
   if (s.phase !== 'active' || !s.callOffer) return '';
   if (s.callOffer === role) return `<p class="hint">Waiting for ${esc(asker)} to agree to a call</p>`;
   const answer = role === 'expert' ? 'takeCall' : 'answerCall';
+  const rate = treasury?.deal.perHour ?? s.terms.perHour;
   return `<div class="offer ask"><p><b>${esc(asker)} would like to talk by phone.</b>
-    <span class="small muted">${role === 'expert' ? `${price({ per: 'second', perHour: treasury.deal.perHour })}, up to ${usd(limitOf('second', s.ticket.case.maxCallSecs))}` : 'Still free for you'}</span></p>
-    ${button(answer, `${icon('phone', 15)}Call`, 'main', 'data-yes="1"')}${button(answer, 'Stay in chat')}</div>`;
+    <span class="small muted">${role === 'expert' ? `${price({ per: 'second', perHour: rate })}, up to ${usd(limitOf('second', s.ticket.case.maxCallSecs, rate))}` : 'Still free for you'}</span></p>
+    ${button(answer, `${icon('phone', 15)}Call`, 'main', 'data-yes="1"', `${answer}:yes`)}${button(answer, 'Stay in chat', '', '', `${answer}:no`)}</div>`;
 }
 
 // ---------- Customer: the phone ----------
 
 const shut = () => (WIDGET ? `<button type="button" class="shut" data-action="shut" aria-label="Close chat">${icon('close', 18)}</button>` : '');
-const phoneHead = (pic, title, line, tools = '') => `<header class="app-head">
-  ${pic}<div><h1>${title}</h1><p class="num">${line}</p></div>${tools}${shut()}</header>`;
+const phoneTag = () => (currentView() === 'both' ? 'h2' : 'h1');
+const phoneHead = (pic, title, line, tools = '') => {
+  const tag = phoneTag();
+  return `<header class="app-head">${pic}<div><${tag}>${title}</${tag}><p class="num">${line}</p></div>${tools}${shut()}</header>`;
+};
 const botHead = () => phoneHead(face('assistant', 32), esc(config.company.name), '<i class="dot"></i>Assistant, replies right away');
-const key = (action, glyph, label, kind = '', attrs = '') => `<button type="button" class="key ${kind}" data-action="${action}" ${busy ? 'disabled' : ''} ${attrs}><span>${icon(glyph, 20)}</span>${label}</button>`;
+const key = (action, glyph, label, kind = '', attrs = '', isLocal = false) => `<button type="button" class="key ${kind}" data-action="${action}" ${!isLocal && busy ? 'disabled' : ''} ${attrs}><span>${icon(glyph, 20)}</span>${label}</button>`;
 
 function drawCustomer() {
   const phase = myPhase();
   const { name, role } = config.company.expert;
+  const tag = phoneTag();
   if (['checking', 'ringing', 'connecting'].includes(phase)) {
     const line = {
       checking: 'Finding an expert…',
       ringing: `${esc(expertFirst())} is reading your messages`,
-      connecting: mine.chatPart || busy === 'answerCall' ? 'Starting the call…' : 'Connecting…',
+      connecting: mine.callId !== null || mine.chatPart || busy === 'answerCall' ? 'Starting the call…' : 'Connecting…',
     }[phase];
     return `<div class="ringing">${shut()}
       <span class="calling">${face('expert', 96)}</span>
-      <h1>${esc(name)}</h1><p class="muted">${esc(role)}</p><p class="ring-line">${line}</p>
+      <${tag}>${esc(name)}</${tag}><p class="muted">${esc(role)}</p><p class="ring-line">${line}</p>
       <div class="keys">${phase === 'connecting' ? '' : key('cancel', 'hangup', 'Cancel', 'stop')}</div></div>`;
   }
   if (inCall(mine)) {
     const voice = !byWord(mine);
     const end = ends.customer;
     const live = phase === 'active';
-    const list = messageList('customer', mine.messages, chat.customer, { typing: typingNow('expert'), note: mine.cleared && mine.ticket.case.action.event });
+    const list = messageList('customer', mine.messages, chat.customer, { typing: typingNow('expert'), note: mine.cleared && mine.ticket.case.action?.event });
     const pic = face('expert', 32);
     if (!voice) {
       return `${phoneHead(pic, esc(name), live ? '<i class="dot"></i>Free for you' : 'Ending…',
-        button('hangUp', 'End', 'small', live ? '' : 'disabled'))}
+        live ? button('hangUp', 'End', 'small', '', 'hangUp', 'Ending…') : '<button type="button" class="btn small" disabled>Ending…</button>')}
         ${list}${drawCallOffer('customer', mine)}
         ${live && !mine.callOffer && bothWrote(mine) ? `<p class="hint">Chat not working? <button type="button" class="link" data-action="askCall" ${busy ? 'disabled' : ''}>Ask for a call</button></p>` : ''}
         ${composer('customer', live, { photo: true })}`;
@@ -212,19 +224,19 @@ function drawCustomer() {
       ${note ? `<p class="hint">${note}</p>` : ''}
       ${list}${composer('customer', live, { photo: true })}
       <div class="keys">
-        ${key('mute', muted ? 'micOff' : 'mic', muted ? 'Unmute' : 'Mute', muted ? 'on' : '', `data-role="customer" aria-pressed="${muted}" ${end ? '' : 'disabled'}`)}
-        ${key('sound', quiet ? 'soundOff' : 'sound', quiet ? 'Sound off' : 'Speaker', quiet ? 'on' : '', `data-role="customer" aria-pressed="${!quiet}" ${end ? '' : 'disabled'}`)}
+        ${key('mute', muted ? 'micOff' : 'mic', muted ? 'Unmute' : 'Mute', muted ? 'on' : '', `data-role="customer" aria-pressed="${muted}" ${end ? '' : 'disabled'}`, true)}
+        ${key('sound', quiet ? 'soundOff' : 'sound', quiet ? 'Sound off' : 'Speaker', quiet ? 'on' : '', `data-role="customer" aria-pressed="${quiet}" ${end ? '' : 'disabled'}`, true)}
         ${key('hangUp', 'hangup', 'End', 'stop', live ? '' : 'disabled')}
       </div>`;
   }
   if (phase === 'settled') {
     return `<div class="ringing">${shut()}
       ${face('expert', 72)}
-      <h1>${mine.cleared ? esc(mine.ticket.case.action.headline) : `${word(mine)} ended`}</h1>
+      <${tag}>${mine.cleared ? esc(mine.ticket.case.action?.headline ?? `${word(mine)} ended`) : `${word(mine)} ended`}</${tag}>
       <p class="muted">You spent ${clock(mine.receipt.seconds + (mine.chatPart?.seconds ?? 0))} with ${esc(expertFirst())}.<br>You paid nothing.</p>
       <div class="ends">
         ${mine.solved === null ? `<p><b>Did ${esc(expertFirst())} solve it?</b></p>
-        <div class="pair">${button('rate', 'Yes', 'main', 'data-yes="1"')}${button('rate', 'No', 'main')}</div>`
+        <div class="pair">${button('rate', 'Yes', 'main', 'data-yes="1"', 'rate:yes')}${button('rate', 'No', '', '', 'rate:no')}</div>`
     : `<p class="small muted">${mine.solved ? 'Thanks. Glad it’s sorted.' : 'Thanks for telling us. The company will review this one.'}</p>`}
         ${button('reset', 'Back to chat', 'plain')}
       </div></div>`;
@@ -232,7 +244,7 @@ function drawCustomer() {
   const fresh = !chat.messages.some((m) => m.from === 'customer');
   return `${botHead()}
     ${messageList('customer', chat.messages, chat.customer, { typing: chat.thinking && 'assistant' })}
-    ${fresh ? `<div class="chips">${config.company.suggestions.map((q) => `<button type="button" data-suggest="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
+    ${fresh && config.company.suggestions.length ? `<div class="chips">${config.company.suggestions.map((q) => `<button type="button" data-suggest="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
     ${chat.handoff && !chat.thinking ? `<div class="offer">
       ${face('expert', 36)}<div><b>${esc(name)}</b><span class="small muted">Free for you. The chat is saved so ${esc(config.company.name)} can improve.</span></div>
       ${button('request', `${icon('chat', 15)}Chat with ${esc(expertFirst())}`, 'main')}</div>` : ''}
@@ -275,8 +287,8 @@ function drawRail() {
         chatPart && ['Call', usd(receipt.earned)],
                 ['Solved?', solved === null ? 'Waiting for the customer' : solved ? 'Yes' : 'No, in review'],
       ])}
-      ${state.note ? `<p class="small"><b>You told the company:</b> ${esc(state.note)}</p>` : button('note', 'Say what caused it', '', `data-case="${state.caseId}"`)}
-      <p class="links small">${out(state.endTx, 'See it on Stellar')}${summon ? out(summon.tx, 'Reading fee') : ''}</p>`;
+      ${state.note ? `<p class="small"><b>You told the company:</b> ${esc(state.note)}</p>` : localBtn('note', 'Say what caused it', '', `data-case="${state.caseId}"`)}
+      <p class="links small">${state.endTx ? out(state.endTx, 'See it on Stellar') : ''}${summon ? out(summon.tx, 'Reading fee') : ''}</p>`;
   }
   const end = voice ? ends.expert : null;
   const note = voice ? audioNote('expert') : '';
@@ -293,11 +305,11 @@ function drawRail() {
     ${voice ? steps : ''}
     <div class="ends">
       ${end ? `<div class="pair">
-        ${button('mute', `${icon(end.micOn ? 'mic' : 'micOff', 15)}${end.micOn ? 'Mute' : 'Unmute'}`, '', `data-role="expert" aria-pressed="${!end.micOn}"`)}
-        ${button('sound', `${icon(end.soundOn ? 'sound' : 'soundOff', 15)}${end.soundOn ? 'Sound' : 'Off'}`, '', `data-role="expert" aria-pressed="${!end.soundOn}"`)}</div>` : ''}
-      ${!job.action ? '' : state.cleared ? `<button class="btn" disabled>${esc(job.action.done)}</button>` : button('approve', esc(job.action.label), '', phase === 'active' ? '' : 'disabled')}
+        ${localBtn('mute', `${icon(end.micOn ? 'mic' : 'micOff', 15)}${end.micOn ? 'Mute' : 'Unmute'}`, '', `data-role="expert" aria-pressed="${!end.micOn}"`)}
+        ${localBtn('sound', `${icon(end.soundOn ? 'sound' : 'soundOff', 15)}${end.soundOn ? 'Sound' : 'Off'}`, '', `data-role="expert" aria-pressed="${!end.soundOn}"`)}</div>` : ''}
+      ${!job.action ? '' : state.cleared ? `<button type="button" class="btn" disabled>${esc(job.action.done)}</button>` : button('approve', esc(job.action.label), '', phase === 'active' ? '' : 'disabled')}
       ${!voice && phase === 'active' && !state.callOffer && bothWrote(state) ? button('offerCall', 'Suggest a call') : ''}
-      ${phase === 'settling' ? '<button class="btn" disabled>Ending…</button>' : button('settle', `End ${kind}`, 'stop')}
+      ${phase === 'settling' ? '<button type="button" class="btn" disabled>Ending…</button>' : button('settle', `End ${kind}`, 'stop')}
       ${state.error ? `<p class="small" role="alert">${esc(state.error)}</p>` : ''}
     </div>`;
 }
@@ -317,7 +329,7 @@ function drawLive() {
   return `<div class="desk">
     <section class="thread" aria-label="Conversation">
       <header class="person">${face('customer', 32, caller())}<div><b>${esc(state.ticket.customer)}</b><span class="small muted">${esc(state.ticket.reason || state.ticket.summary || 'Passed on by the assistant')}</span></div></header>
-      ${messageList('expert', state.messages, caller(), { typing: inCall(state) && typingNow('customer'), note: state.cleared && state.ticket.case.action.event, words: byWord(state) })}
+      ${messageList('expert', state.messages, caller(), { typing: inCall(state) && typingNow('customer'), note: state.cleared && state.ticket.case.action?.event, words: byWord(state) })}
       ${drawCallOffer('expert', state)}
       ${inCall(state) ? composer('expert', live, { tally: byWord(state) }) : ''}
     </section>
@@ -343,13 +355,15 @@ function allCases() {
       work: parts.map(used).join(' + '),
       holdReason: parts.find((p) => p.holdReason)?.holdReason,
       payTx: parts.find((p) => p.payTx)?.payTx,
+      disputeTx: parts.find((p) => p.disputeTx)?.disputeTx,
+      endTx: parts.at(-1)?.endTx,
     };
   });
 }
 const waitingCases = () => allCases().filter((c) => ['pending', 'held'].includes(c.pay));
-const verdict = (c) => (c.solved === undefined ? 'Not answered' : c.solved ? 'Yes' : 'No');
+const verdict = (c) => (c.solved === undefined ? 'No answer' : c.solved ? 'Yes' : 'No');
 const PAY = { pending: 'Waiting', held: 'On hold', paid: 'Paid', returned: 'Given back' };
-const payState = (c) => (c.pay === 'paid' && c.payTx ? out(c.payTx, 'Paid') : PAY[c.pay]);
+const payState = (c) => (['paid', 'returned'].includes(c.pay) && c.payTx ? out(c.payTx, PAY[c.pay]) : PAY[c.pay]);
 
 const table = (title, head, rows, none) => `
   <div class="card wide"><h2 class="card-title">${title}</h2>
@@ -357,8 +371,8 @@ const table = (title, head, rows, none) => `
 
 const drawHistory = () => table('Your cases',
   '<th>Started</th><th>Problem</th><th>Work</th><th class="r">Earned</th><th>Solved</th><th>What caused it</th>',
-  allCases().map((c) => `<tr><td>${when(c)}</td><td>${esc(c.case)}</td><td>${c.work}</td><td class="r">${usd(c.earned)}</td><td>${verdict(c)}</td>
-    <td class="wrap">${c.note ? esc(c.note) : button('note', 'Add a note', 'small', `data-case="${c.id}"`)}</td></tr>`),
+  allCases().map((c) => `<tr><td data-label="Started">${when(c)}</td><td data-head data-label="Problem">${esc(c.case)}</td><td data-label="Work">${c.work}</td><td class="r" data-label="Earned">${usd(c.earned)}</td><td data-label="Solved">${verdict(c)}</td>
+    <td class="wrap" data-label="What caused it">${c.note ? esc(c.note) : localBtn('note', 'Add a note', 'small', `data-case="${c.id}"`)}</td></tr>`),
   'No cases yet.');
 
 function drawPayouts() {
@@ -370,27 +384,28 @@ function drawPayouts() {
   const next = waiting.filter((c) => c.pay === 'pending').at(-1);
   return `${drawOffer()}
   <div class="trio">
-    <div class="card"><div class="row"><p class="muted">Your rate</p><p class="big num">${usd(deal.perHour).replace('.00', '')}</p><p class="small muted">an hour, agreed on Stellar</p></div></div>
+    <div class="card"><div class="row"><p class="muted">Your rate</p><p class="big num">${usd(deal.perHour).replace('.00', '')}</p><p class="small muted">${treasury.ready ? 'an hour, agreed on Stellar' : 'an hour, starting rate'}</p></div></div>
     <div class="card"><div class="row"><p class="muted">Waiting for approval</p><p class="big num">${usd(sum(waiting, 'earned'))}</p><p class="small muted">locked in the contract</p></div></div>
     <div class="card"><div class="row"><p class="muted">In your wallet</p><p class="big num">${usd(treasury.expertBalance)}</p><p class="small muted">test USDC</p></div></div>
   </div>
   ${due.length ? `<div class="deal"><p><b>The review time is over.</b> <span class="small muted">You can collect ${usd(sum(due, 'earned'))} without an approval.</span></p>${button('collect', 'Collect it', 'main')}</div>`
     : next ? `<p class="small muted under">If ${esc(config.company.name)} hasn’t reviewed these by ${day(next.reviewBy)}, you can collect them yourself.</p>` : ''}
-  ${held.map((c) => `<div class="deal"><p><b>${esc(c.case)}, ${usd(c.earned)}, is on hold.</b> <span class="small muted">${esc(config.company.name)} says: ${esc(c.holdReason ?? '')}</span></p>${button('giveBack', 'Agree and give it back', '', `data-case="${c.id}"`)}</div>`).join('')}
+  ${held.map((c) => `<div class="deal"><p><b>${esc(c.case)}, ${usd(c.earned)}, is on hold.</b> <span class="small muted">${esc(config.company.name)} says: ${esc(c.holdReason ?? '')}</span></p>${button('giveBack', 'Agree and give it back', '', `data-case="${c.id}"`, `giveBack:${c.id}`)}</div>`).join('')}
   ${table('Pay', '<th>Started</th><th>Problem</th><th class="r">Amount</th><th>Status</th>',
-    allCases().map((c) => `<tr><td>${when(c)}</td><td>${esc(c.case)}</td><td class="r">${usd(c.earned)}</td><td>${payState(c)}</td></tr>`), 'Nothing earned yet.')}`;
+    allCases().map((c) => `<tr><td data-label="Started">${when(c)}</td><td data-head data-label="Problem">${esc(c.case)}</td><td class="r" data-label="Amount">${usd(c.earned)}</td><td data-label="Status">${payState(c)}</td></tr>`), 'Nothing earned yet.')}`;
 }
 
 const drawLock = () => `<div class="empty"><h2>This page is private</h2>
   <p class="muted">Open it with the private link ${currentView() === 'expert' ? `${esc(config.company.name)} sent you` : 'from your setup page'}.</p></div>`;
 
 const drawTabs = (kind, tabs, current, label) => `<div class="tabs" role="tablist" aria-label="${label}">${tabs.map(([id, text]) =>
-  `<button role="tab" id="${kind}-${id}" data-${kind}="${id}" aria-selected="${id === current}" tabindex="${id === current ? 0 : -1}" class="num">${text}</button>`).join('')}</div>`;
+  `<button type="button" role="tab" id="${kind}-${id}" data-${kind}="${id}" aria-selected="${id === current}" tabindex="${id === current ? 0 : -1}" class="num">${text}</button>`).join('')}</div>`;
 
 function drawExpert() {
+  if (joinedView !== currentView() && !state && !locked) return '<p class="empty muted">Loading…</p>';
   if (locked) return drawLock();
   const tabs = [['live', state.phase === 'ringing' ? 'Inbox (1)' : 'Inbox'], ['history', 'History'], ['payouts', treasury?.deal.offered ? 'Pay (1)' : 'Pay']];
-  return `
+  return `${currentView() === 'expert' ? `<h1 class="sr">${esc(expertName())}’s inbox</h1>` : ''}
     <header class="site-head">
       ${drawTabs('tab', tabs, expertTab, 'Expert pages')}
       <p class="small muted num">${usd(sum(waitingCases(), 'earned'))} waiting</p>
@@ -417,16 +432,18 @@ function drawLimits() {
   };
   return `${table('Most you can pay for each problem',
     '<th>Problem</th><th class="r">Chat limit</th><th class="r">Usual chat</th><th class="r">Call limit</th><th class="r">Usual call</th>',
-    config.company.cases.map(({ title, maxWords, maxCallSecs }) => `<tr><td>${esc(title)}</td>
-      <td class="r">${usd(limitOf('word', maxWords))}</td><td class="r">${usual(title, 'chat')}</td>
-      <td class="r">${usd(limitOf('second', maxCallSecs))}</td><td class="r">${usual(title, 'call')}</td></tr>`))}
+    config.company.cases.map(({ title, maxWords, maxCallSecs }) => `<tr><td data-head data-label="Problem">${esc(title)}</td>
+      <td class="r" data-label="Chat limit">${usd(limitOf('word', maxWords))}</td><td class="r" data-label="Usual chat">${usual(title, 'chat')}</td>
+      <td class="r" data-label="Call limit">${usd(limitOf('second', maxCallSecs))}</td><td class="r" data-label="Usual call">${usual(title, 'call')}</td></tr>`),
+    'No problem limits set.')}
     <p class="small muted under">Limits are set in words and minutes on the <a href="#setup">setup page</a>, so they follow the rate. Only that much is ever locked for a case.</p>`;
 }
 
 /** One case on the review page: what happened, whether it helped, and what it costs. */
 function drawCase(c) {
   const open = reading.has(c.id);
-  const names = { customer: c.customer, expert: expertFirst(), assistant: 'AI assistant', event: '' };
+  const names = { customer: c.customer ?? 'Guest', expert: expertFirst(), assistant: 'AI assistant' };
+  const logLine = (m) => (m.from === 'event' ? `<li class="muted">${esc(m.text)}</li>` : `<li><b>${esc(names[m.from] ?? m.from)}:</b> ${esc(m.text)}</li>`);
   return `<li class="case ${c.pay}">
     <div class="case-top">
       <div><b>${esc(c.case)}</b><p class="small muted">${esc(c.customer ?? 'Guest')}, ${when(c)}. ${c.work}.</p></div>
@@ -436,11 +453,12 @@ function drawCase(c) {
     ${c.said ? `<p class="said">“${esc(c.said)}”</p>` : ''}
     ${c.note ? `<p class="small"><b>${esc(expertFirst())}:</b> ${esc(c.note)}</p>` : ''}
     ${c.pay === 'held' ? `<p class="small limit">On hold: ${esc(c.holdReason ?? '')}</p>` : ''}
-    ${open ? `<ul class="log">${(c.messages ?? []).map((m) => `<li><b>${esc(names[m.from])}</b> ${esc(m.text)}</li>`).join('') || '<li>This conversation was not saved.</li>'}</ul>` : ''}
+    ${open ? `<ul class="log">${(c.messages ?? []).map(logLine).join('') || '<li>This conversation was not saved.</li>'}</ul>` : ''}
     <div class="acts">
       <button type="button" class="link" data-read="${c.id}" aria-expanded="${open}">${open ? 'Hide the conversation' : 'Read the conversation'}</button>
-      ${c.pay === 'pending' ? button('holdPay', 'Hold', 'small', `data-case="${c.id}"`) : ''}
-      ${c.pay === 'held' ? button('approvePay', 'Approve it after all', 'small', `data-cases="${c.id}"`) : ''}
+      ${c.pay === 'pending' ? button('holdPay', 'Hold', 'small', `data-case="${c.id}"`, `holdPay:${c.id}`) : ''}
+      ${c.pay === 'held' ? button('approvePay', 'Approve it after all', 'small', `data-cases="${c.id}"`, `approvePay:${c.id}`) : ''}
+      ${c.disputeTx ? `<span class="small muted">${out(c.disputeTx, 'Flagged on Stellar')}</span>` : ''}
       ${['paid', 'returned'].includes(c.pay) ? `<span class="small muted">${payState(c)}</span>` : ''}
     </div></li>`;
 }
@@ -448,14 +466,20 @@ function drawCase(c) {
 function drawReview() {
   const waiting = waitingCases();
   const ready = waiting.filter((c) => c.pay === 'pending');
+  const held = waiting.filter((c) => c.pay === 'held');
   const done = allCases().filter((c) => ['paid', 'returned'].includes(c.pay));
   const total = usd(sum(ready, 'earned'));
   const { name } = config.company.expert;
+  const statusLine = ready.length
+    ? `For ${count(ready.length, 'case')}. Review by ${day(ready.at(-1).reviewBy)}, or ${esc(expertFirst())} can collect it.`
+    : held.length
+      ? `${count(held.length, 'case')} on hold (${usd(sum(held, 'earned'))} locked until approved or given back).`
+      : 'Nothing is waiting for your approval.';
   return `<div class="card pay"><div class="row">
       ${face('expert', 48)}
       <div><p class="muted">${esc(name)}, ${hourly(treasury.deal.perHour)}</p><p class="big num">${total}</p>
-        <p class="small muted">${ready.length ? `For ${count(ready.length, 'case')}. Review by ${day(ready.at(-1).reviewBy)}, or ${esc(expertFirst())} can collect it.` : 'Nothing is waiting for your approval.'}</p></div>
-      ${ready.length ? button('approvePay', `Approve and pay ${total}`, 'go', `data-cases="${ready.map((c) => c.id).join()}"`) : ''}
+        <p class="small muted">${statusLine}</p></div>
+      ${ready.length ? button('approvePay', `Approve and pay ${total}`, 'go', `data-cases="${ready.map((c) => c.id).join()}"`, 'approvePay:all') : ''}
     </div></div>
     ${waiting.length ? `<ul class="cases">${waiting.map(drawCase).join('')}</ul>` : ''}
     ${done.length ? `<h2 class="part">Already settled</h2><ul class="cases">${done.map(drawCase).join('')}</ul>` : ''}`;
@@ -481,15 +505,20 @@ function drawFix() {
 }
 
 function drawRate() {
-  const { deal } = treasury;
+  const { deal, ready } = treasury;
   const first = esc(expertFirst());
+  const note = deal.offered
+    ? `You offered ${hourly(deal.offered)}. It starts when ${first} accepts on their Pay tab. Until then, new cases use ${hourly(deal.perHour)}.`
+    : ready
+      ? `${first} accepted this rate on Stellar. A new one starts when they accept it.`
+      : `This is the starting rate. Edit it to offer your own, which starts when ${first} accepts.`;
   return `<div class="card"><h2 class="card-title">${esc(expertName())}’s rate</h2><div class="row stack">
     <div class="rate"><p><span class="big num">${usd(deal.perHour).replace('.00', '')}</span> an hour</p>
-      ${editRate ? '' : button('editRate', 'Edit')}</div>
+      ${editRate ? '' : localBtn('editRate', 'Edit')}</div>
     ${editRate ? `<form class="cap-form" id="rate-form"><div><label for="rate">New hourly rate ($)</label>
       <input id="rate" type="number" inputmode="decimal" min="1" max="2000" step="0.01" required value="${deal.offered || deal.perHour}"></div>
-      <button class="btn main" ${busy ? 'disabled' : ''}>${busy === 'offerRate' ? 'Sending…' : 'Send offer'}</button>${button('editRate', 'Cancel', 'plain')}</form>` : ''}
-    <p class="small muted">${deal.offered ? `You offered ${hourly(deal.offered)}. It starts when ${first} accepts. Until then, new cases use ${hourly(deal.perHour)}.` : `${first} accepted this rate on Stellar.`}</p>
+      <button class="btn main" ${busy ? 'disabled' : ''}>${busy === 'offerRate' ? 'Sending…' : 'Send offer'}</button>${localBtn('editRate', 'Cancel', 'plain')}</form>` : ''}
+    <p class="small muted">${note}</p>
     ${rows([['A minute on a call', usd(deal.perHour / 60)], ['A word in a chat', price({ per: 'word', perHour: deal.perHour }).replace(' a word', '')]])}
     <p class="small muted">The word price assumes 40 typed words a minute.</p>
   </div></div>`;
@@ -519,6 +548,9 @@ function drawSettings() {
 let saveState = ''; // '', 'saving' or 'saved'
 const ago = (ms) => (Date.now() - ms < 90_000 ? 'just now' : stamp(ms));
 
+const copyBtn = (kind, label, cls = '') =>
+  localBtn('copy', copiedKey === kind ? `${icon('check', 15)}Copied` : label, cls, `data-copy="${kind}"`);
+
 /** The line, what to do with it, and whether a website is using it yet. */
 function drawSetupSide() {
   const { setup, site, staffKey: expertKey } = config;
@@ -527,33 +559,46 @@ function drawSetupSide() {
       <p class="small muted">It works on any website you can edit.</p></div></div>`;
   }
   const first = esc(expertFirst());
+  const statusMsg = {
+    saving: 'Saving…',
+    saved: 'Saved. Your site uses the new settings the next time it opens.',
+    'need-name': 'Enter your company name to save changes.',
+  }[saveState] ?? 'Changes save automatically.';
   return `<div class="card"><h2 class="card-title">Paste this line on your site</h2><div class="row stack">
       <pre tabindex="0" class="line"><code>${esc(snippet())}</code></pre>
-      ${button('copy', 'Copy the line', 'main', 'data-copy="line"')}
+      ${copyBtn('line', 'Copy the line', 'main')}
       <p class="status ${site ? 'on' : ''}" role="status"><i class="dot"></i>${site ? `<b>Connected to ${esc(site.host)}</b><span class="small muted">Last opened ${ago(site.at)}</span>` : '<b>Waiting for your site</b><span class="small muted">Open your page after you paste the line. This turns green.</span>'}</p>
       <div class="places">${PLACES.map(([name, how]) => `<details name="places"><summary>${name}</summary><p class="small">${how}</p></details>`).join('')}</div>
     </div></div>
     <div class="card"><h2 class="card-title">Send this to ${first}</h2><div class="row stack">
       <p>It opens the inbox where customers arrive. Keep it private.</p>
-      ${button('copy', 'Copy the private link', '', 'data-copy="expert"')} <a class="btn" href="${esc(privateLink('expert', expertKey))}" target="_blank" rel="noopener">Open the inbox</a>
+      ${copyBtn('expert', 'Copy the private link')} <a class="btn" href="${esc(privateLink('expert', expertKey))}" target="_blank" rel="noopener">Open the inbox</a>
       <p class="small muted">${first} has to have it open for customers to get through.</p></div></div>
     <div class="card"><h2 class="card-title">Try it before you paste it</h2><div class="row stack">
       <p>Open the inbox, then ask for help on a test page as a customer would.</p>
-      <a class="btn" href="/example.html?name=${encodeURIComponent(setup.name)}" target="_blank" rel="noopener">Open a test page</a></div></div>
-    <p class="small muted under">${{ saving: 'Saving…', saved: 'Saved. Your site uses the new settings the next time it opens.' }[saveState] ?? 'Changes save by themselves.'}
-      ${button('copy', 'Copy the link back to this page', 'plain small', 'data-copy="owner"')}</p>`;
+      <a class="btn" href="/example.html?name=${encodeURIComponent(setup.name)}&amp;c=${encodeURIComponent(config.id)}" target="_blank" rel="noopener">Open a test page</a></div></div>
+    <p class="small muted under">${statusMsg}
+      ${copyBtn('owner', 'Copy the link back to this page', 'plain small')}</p>`;
 }
 
 function drawCompany() {
+  if (joinedView !== 'company') return '<p class="empty muted">Loading…</p>';
   if (locked) return drawLock();
   const waiting = treasury ? waitingCases().filter((c) => c.pay === 'pending').length : 0;
   const tabs = [['review', waiting ? `Review and pay (${waiting})` : 'Review and pay'], ['fix', 'What to fix'], ['settings', 'Settings']];
-  return `<header class="site-head">${drawTabs('ctab', tabs, companyTab, 'Founder’s pages')}<p class="small muted owner">${esc(config.company.name)}</p></header>
+  return `<h1 class="sr">Founder’s page</h1>
+    <header class="site-head">${drawTabs('ctab', tabs, companyTab, 'Founder’s pages')}<p class="small muted owner">${esc(config.company.name)}</p></header>
     <div class="body" id="company-body" role="tabpanel" aria-labelledby="ctab-${companyTab}">${treasury ? { review: drawReview, fix: drawFix, settings: drawSettings }[companyTab]() : '<p class="empty muted">Reading balances from Stellar…</p>'}</div>`;
 }
 
-const drawTop = () => `<a class="brand" href="#">${icon('chat', 20)}Human on Call</a>
-  <nav>${currentView() === 'both' ? '' : '<a href="#">Try it live</a>'}<a href="#setup">Add it to your site</a><a href="#company">Founder’s page</a></nav>`;
+function drawTop() {
+  const view = currentView();
+  const staffOnly = !access.own && access.staff && !access.owner;
+  if (staffOnly) return `<a class="brand" href="#expert">${icon('chat', 20)}Human on Call</a><p class="small muted">Expert inbox</p>`;
+  const navLink = (href, label, active) => `<a href="${href}"${active ? ' aria-current="page"' : ''}>${label}</a>`;
+  return `<a class="brand" href="#">${icon('chat', 20)}Human on Call</a>
+  <nav>${view === 'both' ? '' : navLink('#', 'Try it live', false)}${navLink('#setup', 'Add it to your site', view === 'setup')}${navLink('#company', 'Founder’s page', view === 'company')}</nav>`;
+}
 
 /** One line that says what to do next, because the person trying it plays both sides. */
 function drawGuide() {
@@ -574,12 +619,16 @@ function drawGuide() {
   if (phase === 'settling') return `Adding it to ${first}’s balance on Stellar.`;
   if (phase === 'settled') {
     const { receipt, chatPart } = mine;
+    const earned = earnedInAll(mine);
     const work = `${chatPart ? `${count(chatPart.units, 'word')} and ` : ''}${count(receipt.units, byWord(mine) ? 'word' : 'second')}`;
-    return `${usd(earnedInAll(mine))} was added to ${first}’s balance for ${work}. ${mine.solved === null ? `As the customer, say if it was solved. ${flip('customer', 'Go to the customer side')}` : `Now be the founder: <a href="#company" data-ctab="review">review it and pay ${first}</a>.`}`;
+    const summary = earned > 0 ? `${usd(earned)} was added to ${first}’s balance for ${work}.` : `Nothing was billed (${work}).`;
+    return `${summary} ${mine.solved === null ? `As the customer, say if it was solved. ${flip('customer', 'Go to the customer side')}` : `Now be the founder: <a href="#company" data-ctab="review">review it and pay ${first}</a>.`}`;
   }
   if (chat.handoff) return `Tap “Chat with ${first}” on the phone. ${flip('customer', 'Go to the customer side')}`;
   return chat.messages.some((m) => m.from === 'customer') ? 'You’re the customer. Tell the assistant what went wrong.'
-    : 'You play both sides. Start as the customer: pick a problem on the phone, or write your own.';
+    : config.company.suggestions.length
+      ? 'You play both sides. Start as the customer: pick a problem on the phone, or write your own.'
+      : 'You play both sides. Start as the customer and write a message on the phone.';
 }
 
 const drawSwitch = () => [['customer', 'Customer'], ['expert', 'Expert']].map(([id, label]) =>
@@ -605,7 +654,7 @@ const drawMore = () => `
     <li><b>Say what you do.</b> Your name, the questions the AI can answer, and the problems that need a person.</li>
     <li><b>Paste one line.</b> It works on any website you can edit, and the page tells you when it’s connected.</li>
     <li><b>Send your expert their link.</b> Customers reach them when the AI is stuck.</li></ol>
-  <p><a class="btn main" href="#setup">Add it to your site</a> <a class="btn" href="/example.html" target="_blank" rel="noopener">See it on a sample website</a></p>
+  <p><a class="btn main" href="#setup">Add it to your site</a> <a class="btn" href="${config.setup ? `/example.html?name=${encodeURIComponent(config.setup.name)}&amp;c=${encodeURIComponent(config.id)}` : '/example.html'}" target="_blank" rel="noopener">${config.setup ? 'See it on a test page' : 'See it on a sample website'}</a></p>
   <p class="small muted">Payments here are real transactions on Stellar’s test network, using test USDC.</p></div>`;
 
 // ---------- Drawing ----------
@@ -620,10 +669,15 @@ function paint(sel, html) {
   const active = el.contains(document.activeElement) ? document.activeElement : null;
   const id = active?.id;
   const action = active?.dataset.action;
+  const keyAttr = active?.dataset.key;
+  const copyAttr = active?.dataset.copy;
   const cursor = active?.matches('input:not([type=number], [type=color])') ? [active.selectionStart, active.selectionEnd] : null;
   const before = snapshot(el);
   el.innerHTML = html;
-  const again = (id && document.getElementById(id)) || (action && $(`[data-action="${action}"]`, el));
+  const again = (id && document.getElementById(id))
+    || (copyAttr && $(`[data-copy="${copyAttr}"]`, el))
+    || (keyAttr && $(`[data-key="${keyAttr}"]`, el))
+    || (action && $(`[data-action="${action}"]`, el));
   again?.focus({ preventScroll: true });
   if (cursor && again) again.setSelectionRange(...cursor);
   animate(el, before);
@@ -659,6 +713,12 @@ function render() {
 function renderSetup() {
   paint('#top', drawTop());
   document.title = 'Add it to your site | Human on Call';
+  if (joinedView !== 'setup') {
+    paint('#setup-form', '<p class="empty muted">Loading setup…</p>');
+    paint('#setup-rate', '');
+    paint('#setup-side', '');
+    return;
+  }
   const open = !locked && config.staffKey;
   if (open) loadSetup(config.id, config.setup);
   paint('#setup-form', open ? drawForm() : drawLock());
@@ -669,16 +729,23 @@ function renderSetup() {
 
 let lastCost = '';
 function tick() {
-  $('#phone-time').textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/ [AP]M/, '');
+  const view = document.body.dataset.view;
+  if (view === 'both' || view === 'customer') {
+    const nowTime = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/ [AP]M/, '');
+    const pt = $('#phone-time');
+    if (pt && pt.textContent !== nowTime) pt.textContent = nowTime;
+  }
   drawTally();
   for (const [where, s] of [['#view-customer', mine], ['#view-expert', state]]) {
     if (!inCall(s)) continue;
     const elapsed = elapsedNow(s);
-    $$(`${where} [data-live="time"]`).forEach((el) => { el.textContent = clock(elapsed); });
+    const formatted = clock(elapsed);
+    $$(`${where} [data-live="time"]`).forEach((el) => { if (el.textContent !== formatted) el.textContent = formatted; });
     $$(`${where} [data-live="cost"]`).forEach((el) => {
       const now = usd(cost(unitsNow(s), s.terms));
       if (byWord(s) && lastCost && now !== lastCost) bump(el);
-      lastCost = el.textContent = now;
+      if (el.textContent !== now) el.textContent = now;
+      lastCost = now;
     });
     $$(`${where} [data-live="limit"]`).forEach((el) => { el.hidden = !atLimit(s); });
   }
@@ -771,7 +838,7 @@ function onMessage(message) {
   const { type } = message;
   if (type === 'rtc') return ends[message.to]?.receive(message);
   if (type === 'TYPING') return setTyping(message.from, true);
-  if (type === 'CHAT') { ({ chat } = message); if (busy === 'ask') busy = null; return render(); }
+  if (type === 'CHAT') { ({ chat } = message); if (busy === 'ask') { busy = null; busyKey = null; } return render(); }
   if (type === 'SPACE') { access = { ...message.keys, own: true }; return keep('hoc-space', JSON.stringify(message.keys), localStorage); }
   if (type === 'UNKNOWN_SPACE') {
     notice(WIDGET ? 'This chat is not set up right. The website needs to copy its line again.' : 'This link is not right. Ask for a new one.');
@@ -784,11 +851,13 @@ function onMessage(message) {
     if (message.action === 'saveSetup') { saveState = 'saved'; return render(); }
     if (message.action === 'offerRate') editRate = false;
     busy = null;
+    busyKey = null;
     notice(DONE[message.action]());
     return render();
   }
   if (type === 'ACTION_FAILED') {
     busy = null;
+    busyKey = null;
     if (message.action === 'request') finding = false;
     if (message.action === 'saveSetup') saveState = '';
     render();
@@ -798,9 +867,10 @@ function onMessage(message) {
   ({ state, mine } = message);
   receivedAt = performance.now();
   if (mine.phase !== 'idle' || type === 'JOINED') finding = false;
-  if (type !== 'MESSAGE') busy = null;
+  if (type !== 'MESSAGE') { busy = null; busyKey = null; }
   if (type === 'JOINED') {
     ({ treasury, config, chat, locked } = message);
+    joinedView = currentView();
     // The company's own link works in a new browser too, and brings the expert's side with it.
     if (config.staffKey && !access.own) {
       access = { id: config.id, owner: access.owner, staff: config.staffKey, own: true };
@@ -819,7 +889,10 @@ function onMessage(message) {
   // The microphone opens once both agreed, and only in the windows where they did.
   if (type === 'CALL_CONNECTING') for (const role of wantsCall) takeEnd(role);
   if (['CALL_CONNECTING', 'CALL_OFFER_DECLINED', 'CALL_SETTLING'].includes(type)) wantsCall.clear();
-  if (type === 'SETTLE_FAILED' && call.ticket.mode === 'chat') dropAudio();
+  if (type === 'SETTLE_FAILED') {
+    if (call.ticket?.mode === 'chat') dropAudio();
+    if (call.error) notice(call.error);
+  }
   if (type === 'CALL_SETTLED' && call.error) notice(call.error);
   if (type === 'CALL_ACCEPTED') {
     lastCost = '';
@@ -858,8 +931,9 @@ function findAccess() {
   return link ? mineToo(link) : { ...own, own: true };
 }
 let access = {};
-const session = kept('hoc-session') || crypto.randomUUID();
-keep('hoc-session', session);
+const SESSION_KEY = WIDGET ? 'hoc-widget-session' : 'hoc-session';
+const session = kept(SESSION_KEY) || crypto.randomUUID();
+keep(SESSION_KEY, session);
 let visitor = {};
 let greeted = false;
 function join() {
@@ -885,28 +959,37 @@ const send = connect({
   onClose: () => { notice('Lost the connection to the server. Reconnecting…'); },
 });
 
-function act(type, data) {
+function act(type, data, key = type) {
   if (!send(type, data)) return notice('Not connected to the server. Trying again now.');
   busy = type;
+  busyKey = key;
   notice(null);
   render();
+}
+
+// Paint header immediately before WS connects so there is no blank top bar.
+if (!WIDGET) {
+  access = findAccess();
+  paint('#top', drawTop());
 }
 
 // ---------- Photo dialog ----------
 
 function openPhotoDialog() {
+  const isDemo = config.company.name === 'Sample Pay';
   const dialog = document.createElement('dialog');
   dialog.setAttribute('aria-labelledby', 'photo-title');
   dialog.innerHTML = `<div class="stack">
-    <h2 id="photo-title">Send an ID or photo</h2>
-    <p class="muted small">This is a demo, so please don’t use a real ID. Photos go to David’s screen and are not saved.</p>
-    <button type="button" class="btn main" data-pick="sample">Use the sample ID</button>
-    <button type="button" class="btn" data-pick="file">Choose a photo</button>
+    <h2 id="photo-title">${isDemo ? 'Send an ID or photo' : 'Send a photo'}</h2>
+    <p class="muted small">${isDemo ? `This is a demo, so please don’t use a real ID. Photos go to ${esc(expertFirst())}’s screen and are not saved.` : `Photos go straight to ${esc(expertFirst())}’s screen and are not saved.`}</p>
+    ${isDemo ? '<button type="button" class="btn main" data-pick="sample">Use the sample ID</button>' : ''}
+    <button type="button" class="btn ${isDemo ? '' : 'main'}" data-pick="file">Choose a photo</button>
     <button type="button" class="btn" data-pick="close">Cancel</button>
     <input type="file" accept="image/*" hidden></div>`;
   const file = $('input', dialog);
   const sendPhoto = (photo) => { send('say', { photo }); dialog.close(); };
   dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) return dialog.close();
     const pick = e.target.closest('[data-pick]')?.dataset.pick;
     if (pick === 'sample') sendPhoto(sampleId());
     if (pick === 'file') file.click();
@@ -925,12 +1008,15 @@ function askText({ title, hint, label, go }) {
   dialog.innerHTML = `<form class="stack"><h2 id="ask-title">${esc(title)}</h2><p class="muted small">${esc(hint)}</p>
     <div><label for="ask-text">${esc(label)}</label><textarea id="ask-text" maxlength="300" rows="3" required></textarea></div>
     <button class="btn main">Send</button><button type="button" class="btn">Cancel</button></form>`;
+  const ta = $('textarea', dialog);
+  ta.addEventListener('input', () => ta.setCustomValidity(''));
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
   $('[type=button]', dialog).addEventListener('click', () => dialog.close());
   $('form', dialog).addEventListener('submit', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    const text = $('textarea', dialog).value.trim();
-    if (!text) return;
+    const text = ta.value.trim();
+    if (!text) { ta.setCustomValidity('Please write a short note first.'); ta.reportValidity(); return; }
     dialog.close();
     go(text);
   });
@@ -948,16 +1034,25 @@ const local = {
   editRate: () => { editRate = !editRate; },
   note: (_role, { case: id }) => askText({
     title: 'What caused this?', label: 'Your note', hint: `${config.company.name} uses this to improve the product. The customer won’t see it.`,
-    go: (text) => { send('note', { caseId: Number(id), text }); notice('Thanks. The company can see your note.'); },
+    go: (text) => {
+      if (!send('note', { caseId: Number(id), text })) return notice('Not connected to the server. Trying again now.');
+      notice('Thanks. The company can see your note.');
+    },
   }),
   holdPay: (_role, { case: id }) => askText({
     title: 'Hold this case?', label: 'What looks wrong?', hint: `${expertFirst()} will see your reason. The money stays locked until you approve it or ${expertFirst()} gives it back.`,
-    go: (reason) => act('holdPay', { caseId: Number(id), reason }),
+    go: (reason) => act('holdPay', { caseId: Number(id), reason }, `holdPay:${id}`),
   }),
   shut: () => tellHost('close'),
   copy: (_role, { copy }) => navigator.clipboard.writeText({
     line: snippet, expert: () => privateLink('expert', config.staffKey), owner: () => privateLink('setup', access.owner),
-  }[copy]()).then(() => notice('Copied.'), () => notice('Could not copy. Select the text and copy it.')),
+  }[copy]()).then(() => {
+    copiedKey = copy;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => { copiedKey = null; render(); }, 2000);
+    $('#announce').textContent = 'Copied to clipboard.';
+    render();
+  }, () => notice('Could not copy. Select the text and copy it.')),
 };
 
 function ask() {
@@ -1015,20 +1110,34 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'askCall' || (action === 'answerCall' && yes)) wantsCall.add('customer');
   if (action === 'offerCall' || (action === 'takeCall' && yes)) wantsCall.add('expert');
-  const { case: caseId, cases, amount } = target.dataset;
+  const { case: caseId, cases, amount, key: btnKey } = target.dataset;
   act(action, {
     yes: Boolean(yes), solved: Boolean(yes), caseId: Number(caseId), perHour: Number(amount), cases: cases?.split(',').map(Number),
-  });
+  }, btnKey || action);
 });
 
 function saveSetup() {
-  if (!setupForm().name.trim()) return;
+  clearTimeout(setupTimer);
+  if (!setupForm().name.trim()) {
+    if (config?.setup) { saveState = 'need-name'; renderSetup(); }
+    return;
+  }
   saveState = send('saveSetup', { setup: setupForm() }) ? 'saving' : '';
+  if (currentView() === 'setup' && config) renderSetup();
 }
-document.addEventListener('change', (e) => { if (e.target.dataset.f) saveSetup(); });
+document.addEventListener('change', (e) => {
+  if (!e.target.dataset.f) return;
+  clampField(e.target);
+  saveSetup();
+});
 
 document.addEventListener('input', (e) => {
-  if (e.target.dataset.f) return setField(e.target);
+  if (e.target.dataset.f) {
+    setField(e.target);
+    clearTimeout(setupTimer);
+    setupTimer = setTimeout(saveSetup, 500);
+    return;
+  }
   const role = e.target.closest('[data-composer]')?.dataset.composer;
   if (role) { drafts[role] = e.target.value; if (drafts[role].trim()) tellTyping(role); }
   if (role === 'expert') drawTally();
@@ -1040,6 +1149,8 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'rate-form') return act('offerRate', { perHour: $('#rate').value });
   const role = e.target.dataset.composer;
   if (!role || !drafts[role].trim()) return;
+  if (role === 'customer' && (!inCall(mine) ? chat?.thinking : mine?.phase === 'settling')) return;
+  if (role === 'expert' && state?.phase === 'settling') return;
   // "Yes" or "chat, please" typed after the offer works like the button.
   const typed = role === 'customer' && mine.phase === 'idle' && chat.handoff && /^(?:yes|ok|okay|sure|(?:yes,? )?chat)(?:,? please)?[.!]?$/i.test(drafts[role].trim());
   if (typed) { drafts[role] = ''; return ask(); }
@@ -1051,6 +1162,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (WIDGET && e.key === 'Escape' && !document.querySelector('dialog[open]')) return tellHost('close');
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   const tab = step && e.target.closest?.('[role=tab]');
   if (!tab) return;
@@ -1060,4 +1172,10 @@ document.addEventListener('keydown', (e) => {
   document.getElementById(next).focus();
 });
 
-addEventListener('hashchange', () => { join(); scrollTo(0, 0); });
+addEventListener('hashchange', () => {
+  joinedView = null;
+  document.body.dataset.view = currentView();
+  if (!WIDGET) paint('#top', drawTop());
+  join();
+  scrollTo(0, 0);
+});
