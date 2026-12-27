@@ -288,7 +288,7 @@ const arrivals = new IntersectionObserver((all) => all.forEach(({ target, isInte
 const PILED = [
   ['Transfer on hold', ['My transfer is stuck', 'Why is it still on hold?', 'It’s been two days', 'Where is my money?']],
   ['Wrong person', ['I paid the wrong person', 'Can you get it back?']],
-  ['Unknown payment', ['I didn’t make this payment']],
+  ['Possible fraud', ['I didn’t make this payment']],
 ];
 export const PILES = `<div class="piles" role="img" aria-label="Example messages in three piles: four about transfers on hold, two about paying the wrong person, one about a payment the customer didn’t make">
   ${PILED.map(([problem, messages]) => `<div class="pile"><p class="pile-name"><b>${problem}</b></p>${messages.map((m) => `<p class="msg">${m}</p>`).join('')}</div>`).join('')}</div>`;
