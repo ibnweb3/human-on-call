@@ -2,7 +2,7 @@
   "name": "human-on-call",
   "version": "0.1.0",
   "private": true,
-  "description": "Put a vetted specialist in a support agent's ear, paid by the second in USDC on Stellar",
+  "description": "Support widget: your AI answers first, then hands over to a specialist paid by the second in USDC on Stellar",
   "type": "module",
   "license": "MIT",
   "engines": {

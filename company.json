@@ -1,0 +1,36 @@
+{
+  "name": "Sample Pay",
+  "greeting": "Hi! I'm the Sample Pay assistant. What can I help with?",
+  "suggestions": ["My $5,000 transfer is stuck. My supplier needs payment today.", "What are your fees?"],
+  "articles": [
+    { "title": "Fees", "keywords": ["fee", "fees", "cost", "price", "charge"], "answer": "Transfers cost 1% of the amount, up to $25. You see the fee before you confirm." },
+    { "title": "Delivery time", "keywords": ["long", "when", "arrive", "time", "days"], "answer": "Most transfers arrive the same day. Bank holidays can add a day." },
+    { "title": "Cancelling", "keywords": ["cancel", "undo", "stop"], "answer": "You can cancel from the transfer page until it says Sent." }
+  ],
+  "handoff": {
+    "keywords": ["stuck", "hold", "held", "blocked", "urgent", "complaint", "fraud"],
+    "personKeywords": ["human", "person", "someone", "agent", "specialist", "expert", "call"],
+    "personReply": "Of course. A specialist can help you now. Would you like a call or a chat?",
+    "reply": "I can see this needs a compliance check, and I'm not allowed to clear those. A specialist can. Would you like a call or a chat?",
+    "unsure": "I'm not sure about that one, and I don't want to guess. A specialist can help. Would you like a call or a chat?"
+  },
+  "expert": { "name": "David S.", "role": "Senior Specialist", "team": "Compliance Expert" },
+  "action": {
+    "label": "Approve Compliance Override",
+    "done": "Compliance Override Approved",
+    "event": "David cleared the hold.",
+    "headline": "Your transfer is on its way"
+  },
+  "sampleTickets": {
+    "TX-8841": {
+      "customer": "Amara Okafor",
+      "photo": "img/amara.jpg",
+      "summary": "$5,000 USD → NGN transfer",
+      "facts": [
+        "The $5,000 transfer has been on hold for 26 hours.",
+        "The sender’s name is close to a name on a watch list. Date of birth and country don’t match.",
+        "A second ID would confirm it’s not the same person."
+      ]
+    }
+  }
+}

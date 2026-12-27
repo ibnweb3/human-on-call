@@ -15,11 +15,14 @@ Do not run `npm run demo` while the app is in a call. They share one relayer acc
 - `contracts/escrow/src/lib.rs`: the contract. `test.rs` has its 17 tests.
 - `server/call-desk.js`: call state and who can do what. No network code, so it is tested offline.
 - `server/stellar.js`: reads, auth-entry signing and sending. The relayer pays fees.
-- `server/x402-escalation.js`: the paid endpoint and the demo bot.
+- `server/assistant.js`: the AI that answers first (your bot, a model, or keyword matching).
+- `server/chats.js`: one private chat per visitor, and the handover ticket.
+- `server/x402-escalation.js`: the paid paging endpoint and the AI's wallet.
+- `web/widget.js`: the one-line embed. `web/example.html` is a sample company page that uses it.
 - `server/setup.js`: creates accounts, USDC and the contract. Safe to run twice.
 - `web/js/`: `app.js` draws the screens, `webrtc.js` is the audio, `photo.js` shrinks photos, `stellar-client.js` talks to the server.
 
-Views: `/` shows both sides, `/#customer`, `/#expert` and `/#company` show one.
+Views: `/` shows both sides, `/#customer`, `/#expert` and `/#company` show one. `/widget` is the page inside the embed.
 
 ## Rebuild the contract
 
@@ -43,4 +46,5 @@ cp target/wasm32v1-none/release/human_on_call_escrow.wasm human_on_call.wasm
 
 - Testnet only. Never put a mainnet key in `.env`, and never commit `.env`.
 - Amounts are integers with 7 decimals in the contract and dollars in the server and UI. Convert only with `toUnits` and `toDollars`.
+- Internal ticket facts and other visitors' calls must never reach a visitor's browser. See `visitorView` in `server/index.js`.
 - Receipts must come from `get_call`, never from the browser's timer.

@@ -1,5 +1,6 @@
-// AI-to-human escalation. A bot that is unsure pays a small x402 fee to page David,
-// with no account or API key. If he accepts, the same escrow contract bills the time.
+// AI-to-human handover. The support AI pays a small x402 fee to page the specialist.
+// If they accept, the escrow contract bills the time against the AI's own daily cap.
+import express from 'express';
 import { HTTPFacilitatorClient } from '@x402/core/server';
 import { decodePaymentResponseHeader, wrapFetchWithPaymentFromConfig } from '@x402/fetch';
 import { paymentMiddleware, x402ResourceServer } from '@x402/express';
@@ -10,69 +11,71 @@ import { ExactStellarScheme as ServerScheme } from '@x402/stellar/exact/server';
 const NETWORK = 'stellar:testnet';
 const FACILITATOR = 'https://x402.org/facilitator';
 export const SUMMON_FEE = 0.1;
-const CONFIDENCE_FLOOR = 0.8;
 
-/** Adds POST /api/ai-escalate, which answers 402 until the fee is paid on Stellar. */
-export function mountEscalation(app, { desk, payTo }) {
+/**
+ * Adds POST /api/ai-escalate, which answers 402 until the fee is paid on Stellar.
+ * @param tickets  Map of one-time handover ids to the ticket the specialist will see
+ */
+export function mountEscalation(app, { desk, payTo, tickets }) {
   const resourceServer = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR }))
     .register(NETWORK, new ServerScheme());
 
   app.use(paymentMiddleware({
     'POST /api/ai-escalate': {
       accepts: [{ scheme: 'exact', price: `$${SUMMON_FEE}`, network: NETWORK, payTo }],
-      description: 'Page a vetted compliance specialist',
+      description: 'Page a vetted specialist',
       mimeType: 'application/json',
     },
   }, resourceServer));
 
-  app.post('/api/ai-escalate', async (req, res) => {
+  app.post('/api/ai-escalate', express.json(), async (req, res) => {
+    const ticket = tickets.get(req.body?.handoff);
+    if (!ticket) return res.status(404).json({ error: 'Unknown handover.' }); // an error status means no charge
     try {
-      await desk.reserve('bot');
+      tickets.delete(req.body.handoff); // one use only
+      await desk.reserve('bot', ticket);
     } catch (e) {
-      return res.status(409).json({ error: e.message }); // an error status means no charge
+      return res.status(409).json({ error: e.message });
     }
-    // The middleware holds this response until the payment settles, so only ring David
-    // once a 200 really goes out.
+    const reserved = desk.call.ticket;
+    // The middleware holds this response until the payment settles, so only ring once a
+    // 200 really goes out. If the payment fails, the caller decides what to do next.
     res.on('close', () => {
-      if (desk.call.phase !== 'checking') return;
+      if (desk.call.phase !== 'checking' || desk.call.ticket !== reserved) return;
       const header = res.getHeader('PAYMENT-RESPONSE');
       if (res.statusCode === 200 && header) {
         const { transaction } = decodePaymentResponseHeader(String(header));
         desk.ring({ summon: { fee: SUMMON_FEE, tx: transaction } });
-      } else {
-        desk.cancel('SUMMON_UNPAID');
       }
     });
-    res.json({ status: 'paging', specialist: 'David', next: 'Billed per second from accept, by the escrow contract' });
+    res.json({ status: 'paging', next: 'Billed per second from accept, by the escrow contract' });
   });
 }
 
 /** Say why paging failed. x402 puts its reason in a header, not in the body. */
 async function explain(res) {
   const body = await res.json().catch(() => ({}));
-  if (res.status === 409) return body.error; // our own refusal, sent before any payment
+  if ([404, 409].includes(res.status)) return Object.assign(new Error(body.error), { refused: true }); // before any payment
   const read = (name) => {
     try { return JSON.parse(Buffer.from(res.headers.get(name) ?? '', 'base64').toString()); } catch { return {}; }
   };
   const settled = read('PAYMENT-RESPONSE');
   const reason = settled.errorMessage ?? settled.errorReason ?? read('PAYMENT-REQUIRED').error ?? `HTTP ${res.status}`;
-  console.error('x402 payment failed:', reason);
-  return `The paging payment did not go through (${reason}). David was not called. You can try again.`;
+  return new Error(`The x402 payment did not go through (${reason}).`);
 }
 
-/** The demo bot. Its answer and confidence are scripted; its payment is real. */
-export function supportBot({ secret, endpoint }) {
-  const reply = {
-    text: 'A name mismatch can mean a new ID is required, but I am not certain for this route.',
-    confidence: 0.41,
-  };
+/** The support AI's wallet. Pages the specialist, or throws (`refused` = we said no before payment). */
+export function pager({ secret, endpoint }) {
   const payingFetch = wrapFetchWithPaymentFromConfig(fetch, {
     schemes: [{ network: 'stellar:*', client: new ClientScheme(createEd25519Signer(secret, NETWORK)) }],
   });
-  return async function escalateIfUnsure() {
-    if (reply.confidence >= CONFIDENCE_FLOOR) return { escalated: false, reply };
-    const res = await payingFetch(endpoint, { method: 'POST' });
-    if (!res.ok) throw new Error(await explain(res));
-    return { escalated: true, reply };
+  return async function page(handoff) {
+    const res = await payingFetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ handoff }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw await explain(res);
   };
 }

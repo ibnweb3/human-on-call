@@ -32,7 +32,7 @@ test('a full call: ring, accept, hang up, receipt from the chain', async () => {
   assert.equal(desk.state().elapsed, 88);
   await desk.end('customer');
   const s = desk.state();
-  assert.deepEqual(log.events, ['INCOMING_CALL', 'CALL_CONNECTING', 'CALL_ACCEPTED', 'CALL_SETTLING', 'CALL_SETTLED']);
+  assert.deepEqual(log.events, ['PAGING', 'INCOMING_CALL', 'CALL_CONNECTING', 'CALL_ACCEPTED', 'CALL_SETTLING', 'CALL_SETTLED']);
   // 90 is the contract's figure; the local timer said 88.
   assert.deepEqual(s.receipt, { seconds: 90, paid: 2.7, deposit: 15, refund: 12.3 });
   assert.equal(s.endTx, 'END');
@@ -50,7 +50,7 @@ test('nothing is billed before David accepts', async () => {
 test('a call over the daily cap never rings David', async () => {
   const { desk, log } = makeDesk({ checkStart: async () => { throw parseContractError('Error(Contract, #7)'); } });
   await assert.rejects(desk.escalate('support'), /today’s cap/);
-  assert.deepEqual(log.events, ['CALL_BLOCKED']);
+  assert.deepEqual(log.events, ['PAGING', 'CALL_BLOCKED']);
   assert.equal(desk.state().phase, 'idle');
 });
 
@@ -106,8 +106,8 @@ test('chat and photos work only during a call, and bad input is refused', async 
   assert.throws(() => desk.say('customer', { photo: 'data:image/jpeg;base64,AA"onerror=' }), /could not be sent/);
   assert.throws(() => desk.say('customer', { photo: `data:image/jpeg;base64,${'A'.repeat(500_000)}` }), /could not be sent/);
   const { messages } = desk.state();
-  assert.deepEqual(messages.map((m) => m.from), ['customer', 'expert', 'customer']);
-  assert.equal(messages[1].text, 'Do you have a second ID?');
+  assert.deepEqual(messages.map((m) => m.from), ['expert', 'customer']);
+  assert.equal(messages[0].text, 'Do you have a second ID?');
 });
 
 test('the hold can be cleared once, and a new call starts clean', async () => {
@@ -117,7 +117,7 @@ test('the hold can be cleared once, and a new call starts clean', async () => {
   await desk.accept();
   desk.approve();
   assert.equal(desk.state().cleared, true);
-  assert.throws(() => desk.approve(), /already cleared/);
+  assert.throws(() => desk.approve(), /already done/);
   await desk.end('expert');
   desk.reset();
   assert.equal(desk.state().cleared, false);
@@ -152,4 +152,22 @@ test('a report is kept even if the customer closes the call before it lands', as
   await report;
   assert.deepEqual(log.rows.at(-1), { callId: 7, disputed: true, disputeTx: 'FLAG' });
   assert.equal(desk.state().phase, 'idle');
+});
+
+test('if the x402 payment fails, the support desk pays and the specialist still rings', async () => {
+  const { desk, log } = makeDesk();
+  await desk.reserve('bot', { session: 'a', mode: 'chat', messages: [{ from: 'customer', text: 'Help' }] });
+  await desk.payFrom('support');
+  assert.equal(desk.state().phase, 'ringing');
+  await desk.accept();
+  await desk.end('customer');
+  assert.deepEqual(log.calls.at(-1), ['endCall', 'support', 7]);
+  assert.equal(log.rows[0].mode, 'chat');
+});
+
+test('a second customer cannot take over a live call', async () => {
+  const { desk } = makeDesk();
+  await desk.escalate('bot', { session: 'a' });
+  await assert.rejects(desk.reserve('bot', { session: 'b' }), /with another customer/);
+  assert.equal(desk.state().ticket.session, 'a');
 });

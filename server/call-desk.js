@@ -1,23 +1,11 @@
-// One customer ticket, one live call at a time. Owns the call's state and decides who
+// One specialist, one live call or chat at a time. Owns the call's state and decides who
 // may do what. Chain access and the clock are passed in, so it can be tested offline.
 
 // $0.03 a second for up to 500 seconds, so the most a call can cost is $15.
 export const TERMS = { ratePerSec: 0.03, minFee: 1.5, maxSecs: 500 };
 
-export const TICKET = {
-  id: 'TX-8841',
-  customer: 'Amara Okafor',
-  transfer: '$5,000 USD \u2192 NGN transfer',
-  opening: 'My $5,000 transfer is stuck. My supplier needs payment today.',
-  facts: [
-    'The $5,000 transfer has been on hold for 26 hours.',
-    'The sender\u2019s name is close to a name on a watch list. Date of birth and country don\u2019t match.',
-    'A second ID would confirm it\u2019s not the same person.',
-  ],
-};
-
 const IDLE = {
-  phase: 'idle', source: null, callId: null, deposit: 0, startTx: null, endTx: null, receipt: null,
+  phase: 'idle', ticket: null, source: null, callId: null, deposit: 0, startTx: null, endTx: null, receipt: null,
   messages: [], cleared: false, disputed: false, disputeTx: null, summon: null, error: null,
 };
 const MAX_MESSAGES = 100;
@@ -40,7 +28,7 @@ export class CallDesk {
   state() {
     const { call } = this;
     const elapsed = call.phase === 'active' || call.phase === 'settling' ? (this.now() - this.liveSince) / 1000 : 0;
-    return { ...call, ticket: TICKET, terms: TERMS, elapsed };
+    return { ...call, terms: TERMS, elapsed };
   }
 
   #set(event, patch) {
@@ -53,10 +41,23 @@ export class CallDesk {
   }
 
   /** Hold the desk for a new request. Fails with the contract's reason if the cap would block it. */
-  async reserve(source) {
-    this.#need('idle', 'settled');
-    const opening = { from: 'customer', text: TICKET.opening, at: Date.now() };
-    this.call = { ...IDLE, phase: 'checking', source, messages: [opening] };
+  async reserve(source, { messages = [], ...ticket } = {}) {
+    if (!this.free()) throw new Error('The specialist is with another customer. Please try again in a few minutes.');
+    this.#set('PAGING', { ...IDLE, phase: 'checking', source, ticket, messages });
+    await this.#check(source);
+  }
+
+  free() { return ['idle', 'settled'].includes(this.call.phase); }
+
+  /** The x402 payment failed, so the support desk's own budget pays instead. */
+  async payFrom(source) {
+    this.#need('checking');
+    this.call.source = source;
+    await this.#check(source);
+    if (this.call.phase === 'checking') this.ring();
+  }
+
+  async #check(source) {
     try {
       await this.chain.checkStart(source, TERMS);
     } catch (e) {
@@ -72,8 +73,8 @@ export class CallDesk {
     this.#set('INCOMING_CALL', { phase: 'ringing', ...extra });
   }
 
-  async escalate(source) {
-    await this.reserve(source);
+  async escalate(source, ticket) {
+    await this.reserve(source, ticket);
     this.ring();
   }
 
@@ -91,7 +92,7 @@ export class CallDesk {
       this.liveSince = this.now();
       const callId = Number(result);
       const deposit = Math.max(TERMS.ratePerSec * TERMS.maxSecs, TERMS.minFee);
-      this.save({ callId, source: this.call.source, status: 'active', startTx: hash, startedAt: closedAt });
+      this.save({ callId, source: this.call.source, mode: this.call.ticket.mode, status: 'active', startTx: hash, startedAt: closedAt });
       this.timer = setTimeout(() => this.#timeout(), (TERMS.maxSecs + 10) * 1000);
       this.timer.unref?.();
       this.#set('CALL_ACCEPTED', { phase: 'active', callId, startTx: hash, deposit });
@@ -147,10 +148,10 @@ export class CallDesk {
     this.#set('MESSAGE', { messages: [...this.call.messages, message].slice(-MAX_MESSAGES) });
   }
 
-  /** David clears the hold. The compliance system is mocked: this only updates the ticket. */
+  /** The specialist's one-click fix. The company system is mocked: this only updates the ticket. */
   approve() {
     this.#need('active');
-    if (this.call.cleared) throw new Error('The hold is already cleared.');
+    if (this.call.cleared) throw new Error('That is already done.');
     this.#set('HOLD_CLEARED', { cleared: true });
   }
 
