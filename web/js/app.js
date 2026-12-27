@@ -5,6 +5,7 @@ import { CallAudio } from './webrtc.js';
 import { sampleId, shrink } from './photo.js';
 import { animate, bump, snapshot } from './motion.js';
 import { countWords } from './words.js';
+import { drawPlay, drawQuestions, fillPlay, startLanding } from './landing.js';
 import { addRow, clampField, drawForm, fillFields, loadSetup, PLACES, removeRow, setField, setupForm } from './setup.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -634,20 +635,7 @@ function drawGuide() {
 const drawSwitch = () => [['customer', 'Customer'], ['expert', 'Expert']].map(([id, label]) =>
   `<button type="button" data-side="${id}" aria-pressed="${side === id}">${label}${id === 'expert' && state?.phase === 'ringing' ? '<i class="dot"></i><span class="sr">, someone is waiting</span>' : ''}</button>`).join('');
 
-const drawMore = () => `
-  <div class="why"><h2>The problem with paying by the month</h2>
-    <p>Some questions need an expert: a transfer on hold, a medical bill, a contract. They don’t come all day, but a monthly salary runs all day. So companies pay for the waiting as well as the work, or they hire nobody and leave customers in a queue.</p>
-    <p>Here you agree an hourly rate, and pay only for the minutes and words your customers used. A day with no hard questions costs nothing.</p></div>
-  <div class="why"><h2>How the month works</h2><ol>
-    <li><b>You set the rate.</b> $50 an hour or $1,000, it’s your deal. It starts when your expert accepts it.</li>
-    <li><b>Earnings add up.</b> Each case goes on your expert’s balance, locked on Stellar so they know it’s there.</li>
-    <li><b>You review and approve.</b> Read what they did, hold anything that looks wrong, and pay the rest in one click.</li>
-    <li><b>Nobody gets stuck.</b> If you haven’t reviewed a month seven days after it ends, your expert can collect it.</li>
-  </ol></div>
-  <div class="why"><h2>What stops an expert dragging it out</h2>
-    <p><b>A limit for each kind of problem.</b> Only that much is locked, so the contract can’t pay more.</p>
-    <p><b>Chat first.</b> A call starts only after both have written, and only if both agree.</p>
-    <p><b>The customer says if it was solved.</b> You see that, and the whole conversation, before you pay.</p></div>
+const drawMore = () => `${drawPlay(esc(expertFirst()), config.company.cases[0])}
   <div class="why"><h2>Every case shows you what to fix</h2>
     <p>The questions your AI can’t answer are the ones your product should. Your page groups them by problem, with your customers’ own words and your expert’s note on what caused it. <a href="#company" data-ctab="fix">See what to fix</a></p></div>
   <div class="why"><h2>Add it to any site in three steps</h2><ol>
@@ -663,7 +651,7 @@ const drawn = new Map();
 
 /** Replace a region only when it changed, keeping what is typed, the focus and the scroll. */
 function paint(sel, html) {
-  if (drawn.get(sel) === html) return;
+  if (drawn.get(sel) === html) return false;
   drawn.set(sel, html);
   const el = $(sel);
   const active = el.contains(document.activeElement) ? document.activeElement : null;
@@ -681,6 +669,7 @@ function paint(sel, html) {
   again?.focus({ preventScroll: true });
   if (cursor && again) again.setSelectionRange(...cursor);
   animate(el, before);
+  return true;
 }
 
 const currentView = () => {
@@ -702,7 +691,8 @@ function render() {
     document.body.dataset.side = side;
     paint('#guide', drawGuide());
     paint('#switch', drawSwitch());
-    paint('#more', drawMore());
+    paint('#ask', drawQuestions(config.company.name, esc(expertFirst())));
+    if (paint('#more', drawMore())) fillPlay();
   }
   $('#address').textContent = `${location.host}/#expert`;
   const title = { widget: 'Chat', customer: 'Customer', expert: 'Expert', company: 'Founder’s page' }[view];
@@ -1171,6 +1161,22 @@ document.addEventListener('keydown', (e) => {
   document.getElementById(next).click();
   document.getElementById(next).focus();
 });
+
+/** A question picked further down the page: show the phone, and send it from there. */
+function tryQuestion(text) {
+  $('#try').scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  side = 'customer';
+  render();
+  if (myPhase() !== 'idle') return notice('Finish the case on the phone first, then pick another question.');
+  if (!busy && !chat.thinking) act('ask', { text });
+}
+if (!WIDGET) {
+  startLanding({
+    tryQuestion,
+    onLanding: () => Boolean(config) && currentView() === 'both',
+    canType: () => mine?.phase === 'idle' && chat && !chat.messages.some((m) => m.from === 'customer'),
+  });
+}
 
 addEventListener('hashchange', () => {
   joinedView = null;
