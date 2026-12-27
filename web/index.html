@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Human on Call</title>
+  <meta name="description" content="Put a vetted specialist in a support agent's ear, paid by the second in USDC on Stellar.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">
+      <img src="favicon.svg" alt="" width="28" height="28">
+      <span>Human on Call</span>
+    </a>
+    <div class="tabs" role="tablist" aria-label="Choose a screen">
+      <button role="tab" id="tab-maya" aria-controls="view-maya" data-view="maya">Maya’s desk</button>
+      <button role="tab" id="tab-david" aria-controls="view-david" data-view="david">David’s console<span class="dot" hidden><span class="sr">, incoming call</span></span></button>
+      <button role="tab" id="tab-treasury" aria-controls="view-treasury" data-view="treasury">Treasury</button>
+    </div>
+    <span class="network"><span id="link-state">Connecting</span></span>
+  </header>
+
+  <p id="notice" class="notice" role="alert" hidden></p>
+  <p id="announce" class="sr" aria-live="polite"></p>
+
+  <main>
+    <section id="view-maya" role="tabpanel" aria-labelledby="tab-maya" tabindex="-1" hidden></section>
+    <section id="view-david" role="tabpanel" aria-labelledby="tab-david" tabindex="-1" hidden></section>
+    <section id="view-treasury" role="tabpanel" aria-labelledby="tab-treasury" tabindex="-1" hidden></section>
+  </main>
+
+  <noscript><p class="notice">This app needs JavaScript for live calls.</p></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
