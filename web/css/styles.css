@@ -292,8 +292,8 @@ textarea { width: 100%; padding: 8px 11px; border: 1px solid #a5a299; border-rad
 .spin { display: grid; height: 1.3em; margin-bottom: -.16em; overflow: hidden; color: var(--mine); white-space: nowrap; }
 .spin span { grid-area: 1 / 1; opacity: 0; }
 .spin .on { opacity: 1; }
-.ask { margin-top: 40px; }
-.ask:empty { display: none; }
+.questions { margin-top: 40px; }
+.questions:empty { display: none; }
 .ask-head .link { flex: none; color: inherit; }
 .ask-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .belt { margin-top: 10px; padding: 4px 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 48px calc(100% - 48px), transparent); }
@@ -446,7 +446,7 @@ input[type="color"] { padding: 4px; cursor: pointer; }
 .places details p { padding: 0 0 10px; }
 
 /* ---------- One view on its own: #customer, #expert, #company, and the widget ---------- */
-body:not([data-view="both"]) :is(.copy, .label, .ask, .more),
+body:not([data-view="both"]) :is(.copy, .label, .questions, .more),
 body:not([data-view="company"]) .side-company,
 body:not([data-view="setup"]) .side-setup,
 [data-view="company"] .hero,
