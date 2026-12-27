@@ -49,4 +49,6 @@ cp target/wasm32v1-none/release/human_on_call_escrow.wasm human_on_call.wasm
 - Testnet only. Never put a mainnet key in `.env`, and never commit `.env`.
 - Amounts are integers with 7 decimals in the contract and dollars in the server and UI. Convert only with `toUnits` and `toDollars`.
 - Internal ticket facts and other visitors' calls must never reach a visitor's browser. See `visitorView` in `server/index.js`.
+- Every case starts as a chat. A call needs both sides to have written and to agree. See `offerCall` and `answerCall` in `server/call-desk.js`.
+- Pay limits come from the company's own `cases`, never from the bot, the page or the expert.
 - Receipts must come from `get_call`, never from the browser's timer.

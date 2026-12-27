@@ -3,15 +3,18 @@
 import { countWords } from '../web/js/words.js';
 
 // A call is paid by the second and a chat by the word the specialist writes.
-// Either way the most it can cost is $15, and that is what gets locked.
+// These are the prices and the outer limits. Each kind of case sets a lower limit of its own, and
+// that is all that gets locked, so an expert earns nothing by dragging a case out.
 export const TERMS = {
   call: { per: 'second', rate: 0.03, minFee: 1.5, maxUnits: 500, maxSecs: 500 },
   chat: { per: 'word', rate: 0.05, minFee: 1.5, maxUnits: 300, maxSecs: 1800 },
 };
 
+const FINISH_SECS = 600; // unpaid time to finish a call after its limit, so nobody is cut off mid-sentence
+
 const IDLE = {
   phase: 'idle', ticket: null, source: null, callId: null, deposit: 0, startTx: null, endTx: null, receipt: null,
-  messages: [], words: 0, cleared: false, disputed: false, disputeTx: null, summon: null, error: null,
+  messages: [], words: 0, cleared: false, callOffer: null, joinedAt: 0, chatPart: null, solved: null, disputed: false, disputeTx: null, summon: null, error: null,
 };
 const MAX_MESSAGES = 100;
 const MAX_PHOTO_CHARS = 400_000; // about 300 KB
@@ -30,7 +33,14 @@ export class CallDesk {
     this.timer = null;
   }
 
-  get terms() { return TERMS[this.call.ticket?.mode === 'chat' ? 'chat' : 'call']; }
+  get terms() {
+    const { ticket, chatPart } = this.call;
+    if (ticket?.mode === 'chat') return { ...TERMS.chat, maxUnits: ticket.case?.maxWords ?? TERMS.chat.maxUnits };
+    const secs = ticket?.case?.maxCallSecs ?? TERMS.call.maxUnits;
+    // The chat before this call already paid the minimum, so it is not paid twice. One second is still
+    // charged: hanging up at once would otherwise be simulated as paying nobody, and then fail on chain.
+    return { ...TERMS.call, maxUnits: secs, maxSecs: secs, minFee: chatPart ? TERMS.call.rate : TERMS.call.minFee };
+  }
 
   state() {
     const { call } = this;
@@ -94,19 +104,55 @@ export class CallDesk {
   async accept() {
     this.#need('ringing');
     this.#set('CALL_CONNECTING', { phase: 'connecting' });
+    await this.#start();
+  }
+
+  async #start() {
+    const { chatPart } = this.call;
     try {
       const { hash, result, closedAt } = await this.sendStart();
       this.liveSince = this.now();
       const callId = Number(result);
       const { rate, maxUnits, minFee, maxSecs } = this.terms;
       const deposit = Math.max(rate * maxUnits, minFee);
-      this.save({ callId, source: this.call.source, mode: this.call.ticket.mode, status: 'active', startTx: hash, startedAt: closedAt });
-      this.timer = setTimeout(() => this.#timeout(), (maxSecs + 10) * 1000);
+      this.save({ callId, source: this.call.source, mode: this.call.ticket.mode, case: this.call.ticket.case?.title, status: 'active', startTx: hash, startedAt: closedAt });
+      this.timer = setTimeout(() => this.#timeout(), (maxSecs + (this.terms.per === 'second' ? FINISH_SECS : 10)) * 1000);
       this.timer.unref?.();
-      this.#set('CALL_ACCEPTED', { phase: 'active', callId, startTx: hash, deposit });
+      this.#set('CALL_ACCEPTED', { phase: 'active', callId, startTx: hash, deposit, joinedAt: this.call.messages.length });
     } catch (e) {
-      this.#set('CALL_FAILED', { ...IDLE, error: e.message });
+      // If this was a chat turning into a call, the chat is already paid. End there.
+      if (chatPart) this.#set('CALL_SETTLED', { phase: 'settled', ticket: { ...this.call.ticket, mode: 'chat' }, endTx: chatPart.endTx, receipt: chatPart, chatPart: null, error: `The call could not start. ${e.message}` });
+      else this.#set('CALL_FAILED', { ...IDLE, error: e.message });
     }
+  }
+
+  /** Suggest moving the chat to a call. Only once both have written, so chatting really was tried. */
+  offerCall(from) {
+    this.#need('active');
+    const { ticket, callOffer, messages, joinedAt } = this.call;
+    if (ticket.mode !== 'chat') throw new Error('You are already on a call.');
+    if (callOffer) throw new Error('Someone has already asked for a call.');
+    const wrote = (who) => messages.some((m, i) => i >= joinedAt && m.from === who);
+    if (!wrote('customer') || !wrote('expert')) throw new Error('Try by chat first. You can ask for a call once you have both written.');
+    this.#set('CALL_OFFERED', { callOffer: from });
+  }
+
+  /** Only the other side can answer. Yes settles the chat, then opens a call with its own limit. */
+  async answerCall(from, yes) {
+    this.#need('active');
+    const { callOffer, source, callId, words, ticket } = this.call;
+    if (!callOffer || callOffer === from) throw new Error('There is no call to answer.');
+    if (!yes) return this.#set('CALL_OFFER_DECLINED', { callOffer: null });
+    this.#set('CALL_CONNECTING', { phase: 'connecting', callOffer: null });
+    let chatPart;
+    try {
+      chatPart = await this.#pay(() => this.chain.endChat(source, callId, words));
+    } catch (e) {
+      return this.#set('SETTLE_FAILED', { phase: 'active', error: 'The call could not start. Please try again.' });
+    }
+    this.call = { ...this.call, chatPart, ticket: { ...ticket, mode: 'call' } };
+    this.sendStart = this.chain.prepareStart(source, this.terms);
+    await this.#start();
   }
 
   /**
@@ -128,19 +174,25 @@ export class CallDesk {
     else await this.#settle(() => this.chain.claimTimeout(this.call.callId));
   }
 
-  async #settle(send) {
+  /** Settles what is open now and returns the receipt, read back from the contract. */
+  async #pay(send) {
     const { callId } = this.call;
-    this.#set('CALL_SETTLING', { phase: 'settling', error: null });
+    const { hash, closedAt } = await send();
+    const receipt = { callId, ...receiptFrom(await this.chain.getCall(callId)), endTx: hash };
+    clearTimeout(this.timer);
+    this.save({ status: 'settled', settledAt: closedAt, ...receipt });
+    return receipt;
+  }
+
+  async #settle(send) {
+    this.#set('CALL_SETTLING', { phase: 'settling', error: null, callOffer: null });
     try {
-      const { hash, closedAt } = await send();
-      const onChain = await this.chain.getCall(callId);
-      const receipt = receiptFrom(onChain);
-      clearTimeout(this.timer);
-      this.save({ callId, status: 'settled', endTx: hash, settledAt: closedAt, ...receipt });
-      this.#set('CALL_SETTLED', { phase: 'settled', endTx: hash, receipt });
+      const receipt = await this.#pay(send);
+      this.#set('CALL_SETTLED', { phase: 'settled', endTx: receipt.endTx, receipt });
     } catch (e) {
       // Still open on chain, so let either side try again. The deposit limit caps the cost.
-      this.#set('SETTLE_FAILED', { phase: 'active', error: `Could not settle yet: ${e.message} Try again.` });
+      this.#set('SETTLE_FAILED', { phase: 'active', error: 'The payment did not go through. Please end it again.' });
+      console.error('Could not settle:', e.message);
     }
   }
 
@@ -164,11 +216,22 @@ export class CallDesk {
     this.#set('MESSAGE', { words, messages: [...this.call.messages, message].slice(-MAX_MESSAGES) });
   }
 
-  /** The specialist's one-click fix. The company system is mocked: this only updates the ticket. */
+  /** The specialist's one-click fix. The company system is mocked: this only updates the case. */
   approve() {
     this.#need('active');
+    if (!this.call.ticket.case?.action) throw new Error('There is nothing to approve for this case.');
     if (this.call.cleared) throw new Error('That is already done.');
     this.#set('HOLD_CLEARED', { cleared: true });
+  }
+
+  /** The customer says whether it was solved. "No" also flags it on chain for the company to review. */
+  async rate(solved) {
+    this.#need('settled');
+    if (this.call.solved !== null) throw new Error('You have already answered.');
+    const { callId, chatPart } = this.call;
+    for (const id of [chatPart?.callId, callId]) if (id !== undefined) this.save({ callId: id, solved });
+    this.#set('RATED', { solved });
+    if (!solved) await this.dispute();
   }
 
   async dispute() {

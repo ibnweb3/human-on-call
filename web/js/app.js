@@ -27,7 +27,10 @@ const audio = { customer: { status: 'off' }, expert: { status: 'off' } };
 const drafts = { expert: '', customer: '' };
 let side = 'customer'; // which side a narrow screen shows
 
-const elapsedNow = (s) => Math.min(s.elapsed + (performance.now() - receivedAt) / 1000, s.terms.maxSecs);
+const elapsedNow = (s) => s.elapsed + (performance.now() - receivedAt) / 1000;
+const most = ({ rate, maxUnits, minFee }) => Math.max(rate * maxUnits, minFee); // what the contract locks
+const atLimit = (s) => unitsNow(s) >= s.terms.maxUnits;
+const paidInAll = (s) => s.receipt.paid + (s.chatPart?.paid ?? 0);
 const inCall = (s) => ['active', 'settling'].includes(s?.phase);
 const expertName = () => config.company.expert.name;
 const expertFirst = () => expertName().split(' ')[0];
@@ -137,6 +140,25 @@ function audioNote(role) {
   return '';
 }
 
+// ---------- Moving a chat to a call ----------
+
+/** A call is the last step: both have to write first, and then both have to want it. */
+function bothWrote(s) {
+  const since = s.messages.slice(s.joinedAt);
+  return ['customer', 'expert'].every((who) => since.some((m) => m.from === who));
+}
+
+/** The question on the screen of whoever was asked, or a short wait for whoever asked. */
+function drawCallOffer(role, s) {
+  const asker = role === 'expert' ? state.ticket.customer.split(' ')[0] : expertFirst();
+  if (s.phase !== 'active' || !s.callOffer) return '';
+  if (s.callOffer === role) return `<p class="hint">Waiting for ${esc(asker)} to agree to a call</p>`;
+  const answer = role === 'expert' ? 'takeCall' : 'answerCall';
+  return `<div class="offer ask"><p><b>${esc(asker)} would like to talk by phone.</b>
+    <span class="small muted">${role === 'expert' ? `${price(config.terms.call)}, up to ${usd(s.ticket.case.maxCallSecs * config.terms.call.rate)}` : 'Still free for you'}</span></p>
+    ${button(answer, `${icon('phone', 15)}Call`, 'main', 'data-yes="1"')}${button(answer, 'Stay in chat')}</div>`;
+}
+
 // ---------- Customer: the phone ----------
 
 const shut = () => (WIDGET ? `<button type="button" class="shut" data-action="shut" aria-label="Close chat">${icon('close', 18)}</button>` : '');
@@ -152,7 +174,7 @@ function drawCustomer() {
     const line = {
       checking: 'Finding an expert…',
       ringing: `${esc(expertFirst())} is reading your messages`,
-      connecting: 'Connecting…',
+      connecting: mine.chatPart || busy === 'answerCall' ? 'Starting the call…' : 'Connecting…',
     }[phase];
     return `<div class="ringing">${shut()}
       <span class="calling">${face('expert', 96)}</span>
@@ -163,12 +185,14 @@ function drawCustomer() {
     const voice = !byWord(mine);
     const end = ends.customer;
     const live = phase === 'active';
-    const list = messageList('customer', mine.messages, chat.customer, { typing: typingNow('expert'), note: mine.cleared && config.company.action.event });
+    const list = messageList('customer', mine.messages, chat.customer, { typing: typingNow('expert'), note: mine.cleared && mine.ticket.case.action.event });
     const pic = face('expert', 32);
     if (!voice) {
       return `${phoneHead(pic, esc(name), live ? '<i class="dot"></i>Free for you' : 'Ending…',
         button('hangUp', 'End', 'small', live ? '' : 'disabled'))}
-        ${list}${composer('customer', live, { photo: true })}`;
+        ${list}${drawCallOffer('customer', mine)}
+        ${live && !mine.callOffer && bothWrote(mine) ? `<p class="hint">Chat not working? <button type="button" class="link" data-action="askCall" ${busy ? 'disabled' : ''}>Ask for a call</button></p>` : ''}
+        ${composer('customer', live, { photo: true })}`;
     }
     const muted = end?.micOn === false;
     const quiet = end?.soundOn === false;
@@ -186,11 +210,13 @@ function drawCustomer() {
   if (phase === 'settled') {
     return `<div class="ringing">${shut()}
       ${face('expert', 72)}
-      <h1>${mine.cleared ? esc(config.company.action.headline) : `${word(mine)} ended`}</h1>
-      <p class="muted">You spent ${clock(mine.receipt.seconds)} with ${esc(expertFirst())}.<br>You paid nothing.</p>
+      <h1>${mine.cleared ? esc(mine.ticket.case.action.headline) : `${word(mine)} ended`}</h1>
+      <p class="muted">You spent ${clock(mine.receipt.seconds + (mine.chatPart?.seconds ?? 0))} with ${esc(expertFirst())}.<br>You paid nothing.</p>
       <div class="ends">
-        ${button('reset', 'Back to chat', 'main')}
-        ${mine.disputed ? '<p class="small muted">Thanks. Support will review this.</p>' : button('dispute', 'Report a problem', 'plain')}
+        ${mine.solved === null ? `<p><b>Did ${esc(expertFirst())} solve it?</b></p>
+        <div class="pair">${button('rate', 'Yes', 'main', 'data-yes="1"')}${button('rate', 'No', 'main')}</div>`
+    : `<p class="small muted">${mine.solved ? 'Thanks. Glad it’s sorted.' : 'Thanks for telling us. The company will review this one.'}</p>`}
+        ${button('reset', 'Back to chat', 'plain')}
       </div></div>`;
   }
   const fresh = !chat.messages.some((m) => m.from === 'customer');
@@ -199,8 +225,7 @@ function drawCustomer() {
     ${fresh ? `<div class="chips">${config.company.suggestions.map((q) => `<button type="button" data-suggest="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
     ${chat.handoff && !chat.thinking ? `<div class="offer">
       ${face('expert', 36)}<div><b>${esc(name)}</b><span class="small muted">Free for you</span></div>
-      ${button('request', `${icon('phone', 15)}Call`, 'main', 'data-mode="call"')}
-      ${button('request', `${icon('chat', 15)}Chat`, 'main', 'data-mode="chat"')}</div>` : ''}
+      ${button('request', `${icon('chat', 15)}Chat with ${esc(expertFirst())}`, 'main')}</div>` : ''}
     ${composer('customer', !chat.thinking)}`;
 }
 
@@ -214,10 +239,12 @@ function drawRail() {
   const { phase, terms, receipt, summon } = state;
   const voice = !byWord(state);
   const kind = word(state).toLowerCase();
+  const job = state.ticket.case;
+  const steps = `<div class="todo"><h3>What to do</h3><ol>${job.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></div>`;
   if (phase === 'ringing') {
-    return `<h2>Incoming ${kind}</h2>
+    return `<h2>${esc(job.title)}</h2>
       ${rows([
-        ['You earn', price(terms)], ['At least', usd(terms.minFee)],
+        ['You earn', price(terms)], ['At least', usd(terms.minFee)], ['At most', usd(most(terms))],
         ['Paid by', state.source === 'bot' ? 'The company’s AI' : 'Support desk'],
         summon && ['For reading this', out(summon.tx, `${usd(summon.fee)} paid`)],
       ])}
@@ -225,30 +252,40 @@ function drawRail() {
       <div class="ends">${button('accept', `Accept ${kind}`, 'go')}${button('decline', 'Decline')}</div>`;
   }
   if (phase === 'connecting') {
-    return `<h2>Locking ${usd(terms.rate * terms.maxUnits)}</h2>
+    return `<h2>Locking ${usd(most(terms))}</h2>
       <p class="muted small">Your pay is being set aside on Stellar before you start. This takes a few seconds.</p>`;
   }
   if (phase === 'settled') {
-    return `<h2>Paid to you</h2><p class="big good num">${usd(receipt.paid)}</p>
+    const { chatPart, solved } = state;
+    return `<h2>Paid to you</h2><p class="big good num">${usd(paidInAll(state))}</p>
       ${rows([
+        chatPart && [`Chat, ${count(chatPart.units, 'word')}`, usd(chatPart.paid)],
         voice ? ['Call time', clock(receipt.units)] : ['Your words', receipt.units],
-        ['Locked', usd(receipt.deposit)], ['Sent back', usd(receipt.refund)],
+        chatPart && ['Call', usd(receipt.paid)],
+        ['Sent back', usd(receipt.refund + (chatPart?.refund ?? 0))],
+        ['Solved?', solved === null ? 'Waiting for the customer' : solved ? 'Yes' : 'No, in review'],
       ])}
-      <p class="links">${out(state.endTx, 'See the payment')}${out(state.startTx, 'Deposit')}${summon ? out(summon.tx, 'Paging fee') : ''}${state.disputeTx ? out(state.disputeTx, 'Review flag') : ''}</p>`;
+      <p class="links">${out(state.endTx, 'See the payment')}${chatPart ? out(chatPart.endTx, 'Chat payment') : ''}${out(state.startTx, 'Deposit')}${summon ? out(summon.tx, 'Paging fee') : ''}${state.disputeTx ? out(state.disputeTx, 'Review flag') : ''}</p>`;
   }
   const end = voice ? ends.expert : null;
   const note = voice ? audioNote('expert') : '';
+  const cap = usd(most(terms));
   return `<h2>You’ve earned</h2><p class="big good num" data-live="cost"></p>
     ${rows([
-      voice ? ['Call time', '<span data-live="time"></span>'] : ['Your words', state.words],
-      ['Rate', price(terms)], ['Locked', usd(state.deposit)],
+      voice ? ['Call time', '<span data-live="time"></span>'] : ['Your words', `${state.words} of ${terms.maxUnits}`],
+      ['Rate', price(terms)], ['Most this can pay', cap],
+      state.chatPart && ['Chat, already paid', usd(state.chatPart.paid)],
     ])}
+    <p class="small limit" data-live="limit" hidden>You’ve reached the most this can pay. Please finish up.</p>
+    ${voice ? '' : steps}
     ${voice ? `<div class="voice">${wave('expert')}${wave('expert')}</div>${note ? `<p class="hint">${note}</p>` : ''}` : ''}
-    ${end ? `<div class="pair">
-      ${button('mute', `${icon(end.micOn ? 'mic' : 'micOff', 15)}${end.micOn ? 'Mute' : 'Unmute'}`, '', `data-role="expert" aria-pressed="${!end.micOn}"`)}
-      ${button('sound', `${icon(end.soundOn ? 'sound' : 'soundOff', 15)}${end.soundOn ? 'Sound' : 'Off'}`, '', `data-role="expert" aria-pressed="${!end.soundOn}"`)}</div>` : ''}
+    ${voice ? steps : ''}
     <div class="ends">
-      ${!state.ticket.facts.length ? '' : state.cleared ? `<button class="btn" disabled>${esc(config.company.action.done)}</button>` : button('approve', esc(config.company.action.label), '', phase === 'active' ? '' : 'disabled')}
+      ${end ? `<div class="pair">
+        ${button('mute', `${icon(end.micOn ? 'mic' : 'micOff', 15)}${end.micOn ? 'Mute' : 'Unmute'}`, '', `data-role="expert" aria-pressed="${!end.micOn}"`)}
+        ${button('sound', `${icon(end.soundOn ? 'sound' : 'soundOff', 15)}${end.soundOn ? 'Sound' : 'Off'}`, '', `data-role="expert" aria-pressed="${!end.soundOn}"`)}</div>` : ''}
+      ${!job.action ? '' : state.cleared ? `<button class="btn" disabled>${esc(job.action.done)}</button>` : button('approve', esc(job.action.label), '', phase === 'active' ? '' : 'disabled')}
+      ${!voice && phase === 'active' && !state.callOffer && bothWrote(state) ? button('offerCall', 'Suggest a call') : ''}
       ${phase === 'settling' ? '<button class="btn" disabled>Paying you…</button>' : button('settle', `End ${kind} and get paid`, 'stop')}
       ${state.error ? `<p class="small" role="alert">${esc(state.error)}</p>` : ''}
     </div>`;
@@ -259,8 +296,9 @@ function drawLive() {
   const live = state.phase === 'active';
   return `<div class="desk">
     <section class="thread" aria-label="Conversation">
-      <header class="person">${face('customer', 32, caller())}<div><b>${esc(state.ticket.customer)}</b><span class="small muted">${esc(state.ticket.summary || state.ticket.reason || 'Passed on by the assistant')}</span></div></header>
-      ${messageList('expert', state.messages, caller(), { typing: inCall(state) && typingNow('customer'), note: state.cleared && config.company.action.event, words: byWord(state) })}
+      <header class="person">${face('customer', 32, caller())}<div><b>${esc(state.ticket.customer)}</b><span class="small muted">${esc(state.ticket.reason || state.ticket.summary || 'Passed on by the assistant')}</span></div></header>
+      ${messageList('expert', state.messages, caller(), { typing: inCall(state) && typingNow('customer'), note: state.cleared && state.ticket.case.action.event, words: byWord(state) })}
+      ${drawCallOffer('expert', state)}
       ${inCall(state) ? composer('expert', live, { tally: byWord(state) }) : ''}
     </section>
     <aside class="rail" aria-label="Your pay">${drawRail()}</aside>
@@ -274,13 +312,15 @@ const paidToday = () => settledCalls()
   .filter((c) => c.settledAt && new Date(c.settledAt * 1000).toDateString() === new Date().toDateString())
   .reduce((sum, c) => sum + c.paid, 0);
 
+const verdict = (c) => (c.solved === undefined ? (c.disputed ? 'In review' : 'Not answered') : c.solved ? 'Yes' : 'No, in review');
+
 const table = (title, head, rows, none) => `
   <div class="card wide"><h1 class="card-title">${title}</h1>
   ${rows.length ? `<div class="table"><table class="num"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<p class="row muted">${none}</p>`}</div>`;
 
 const drawHistory = () => table('Past calls and chats',
-  '<th>Started</th><th>Type</th><th>Paid by</th><th class="r">Billed</th><th class="r">Earned</th><th>Status</th>',
-  settledCalls().map((c) => `<tr><td>${when(c)}</td><td>${c.mode === 'chat' ? 'Chat' : 'Call'}</td><td>${payerName(c)}</td><td class="r">${used(c)}</td><td class="r">${usd(c.paid)}</td><td>${c.disputed ? 'In review' : 'Settled'}</td></tr>`),
+  '<th>Started</th><th>Problem</th><th>Type</th><th class="r">Billed</th><th class="r">Earned</th><th>Solved</th>',
+  settledCalls().map((c) => `<tr><td>${when(c)}</td><td>${esc(c.case ?? 'Not recorded')}</td><td>${c.mode === 'chat' ? 'Chat' : 'Call'}</td><td class="r">${used(c)}</td><td class="r">${usd(c.paid)}</td><td>${verdict(c)}</td></tr>`),
   'No calls yet.');
 
 const drawPayouts = () => `
@@ -325,6 +365,21 @@ const drawInstall = () => `<div class="card wide" style="margin-bottom:18px"><h1
   <p class="small muted">${{ 'built-in': 'Answers now come from simple keyword matching, not an AI model. Connect your own bot or model in .env.', bot: 'Answers come from your own bot.', model: 'Answers come from the AI model you connected.' }[config.assistant]}</p>
 </div></div>`;
 
+/** The most each kind of problem can cost, next to what it usually costs, so slow work stands out. */
+function drawLimits(calls) {
+  const { chat: byChat, call: byCall } = config.terms;
+  const usual = (title, mode) => {
+    const paid = calls.filter((c) => c.status === 'settled' && c.case === title && c.mode === mode).map((c) => c.paid);
+    return paid.length ? usd(paid.reduce((a, b) => a + b, 0) / paid.length) : 'None yet';
+  };
+  return `${table('Most you can pay for each problem',
+    '<th>Problem</th><th class="r">Chat limit</th><th class="r">Usual chat</th><th class="r">Call limit</th><th class="r">Usual call</th>',
+    config.company.cases.map(({ title, maxWords, maxCallSecs }) => `<tr><td>${esc(title)}</td>
+      <td class="r">${usd(maxWords * byChat.rate)}</td><td class="r">${usual(title, 'chat')}</td>
+      <td class="r">${usd(maxCallSecs * byCall.rate)}</td><td class="r">${usual(title, 'call')}</td></tr>`))}
+    <p class="small muted under">The contract can’t pay more than the limit. Change the limits in <code>company.json</code>.</p>`;
+}
+
 function drawCompany() {
   if (locked) return drawLock();
   const head = '<header class="site-head"><p class="brand">Your company</p></header>';
@@ -345,11 +400,12 @@ function drawCompany() {
         ${capMeter('Support desk', limits.support)}${capMeter('AI assistant', limits.bot)}
         <p class="small muted">The contract enforces these caps. The support desk only pays if the assistant’s x402 payment fails. A live call counts its full deposit until it settles. Caps reset at midnight UTC.</p></div></div>
     </div>
-    ${table('Calls and chats', '<th>No.</th><th>Started</th><th>Type</th><th>Paid by</th><th class="r">Billed</th><th class="r">Paid</th><th class="r">Returned</th><th>On Stellar</th>',
+    ${drawLimits(calls)}
+    ${table('Calls and chats', '<th>No.</th><th>Started</th><th>Problem</th><th>Type</th><th>Paid by</th><th class="r">Billed</th><th class="r">Paid</th><th class="r">Returned</th><th>Solved</th><th>On Stellar</th>',
       calls.map((c) => {
         const done = c.status === 'settled';
-        return `<tr><td>${c.callId}</td><td>${when(c)}</td><td>${c.mode === 'chat' ? 'Chat' : 'Call'}</td><td>${payerName(c)}</td><td class="r">${done ? used(c) : 'Live'}</td>
-          <td class="r">${done ? usd(c.paid) : ''}</td><td class="r">${done ? usd(c.refund) : ''}</td>
+        return `<tr><td>${c.callId}</td><td>${when(c)}</td><td>${esc(c.case ?? 'Not recorded')}</td><td>${c.mode === 'chat' ? 'Chat' : 'Call'}</td><td>${payerName(c)}</td><td class="r">${done ? used(c) : 'Live'}</td>
+          <td class="r">${done ? usd(c.paid) : ''}</td><td class="r">${done ? usd(c.refund) : ''}</td><td>${done ? verdict(c) : ''}</td>
           <td>${c.startTx ? out(c.startTx, 'Deposit') : ''} ${c.endTx ? out(c.endTx, 'Settlement') : ''}</td></tr>`;
       }), 'No calls yet.')}
   </div>`;
@@ -364,19 +420,26 @@ function drawGuide() {
   const first = esc(expertFirst());
   const flip = (to, label) => `<button type="button" class="flip" data-side="${to}">${label}</button>`;
   if (phase === 'checking') return `The AI is paying ${first} $0.10 to look at your case.`;
-  if (phase === 'ringing') return `Now you’re ${first}. Read the case, then accept. ${flip('expert', 'Go to the expert side')}`;
-  if (phase === 'connecting') return `Locking ${usd(mine.terms.rate * mine.terms.maxUnits)} on Stellar so ${first} is sure to be paid.`;
+  if (phase === 'ringing') return `Now you’re ${first}. Read the problem, then accept. ${flip('expert', 'Go to the expert side')}`;
+  if (phase === 'connecting') return `Locking ${usd(most(mine.terms))} on Stellar. That is the most ${first} can earn on this ${word(mine).toLowerCase()}.`;
   if (phase === 'active') {
-    return byWord(mine) ? `Write from both sides. ${first} earns ${price(mine.terms)}, and only ${first}’s words count.`
-      : `${first} earns ${price(mine.terms)} until either side hangs up.`;
+    if (!byWord(mine)) return `${first} earns ${price(mine.terms)}, up to ${usd(most(mine.terms))}. End the call from either side.`;
+    if (mine.callOffer) return `${mine.callOffer === 'expert' ? first : 'The customer'} asked for a call. It starts only if the other side agrees. ${mine.callOffer === 'expert' ? flip('customer', 'Answer as the customer') : flip('expert', `Answer as ${first}`)}`;
+    const last = mine.messages.slice(mine.joinedAt).at(-1)?.from;
+    if (!last) return `As ${first}, follow “What to do” and write the first message. ${flip('expert', 'Go to the expert side')}`;
+    if (last === 'expert') return `Now answer as the customer. Make up the details. ${flip('customer', 'Go to the customer side')}`;
+    return `Reply as ${first}, fix the problem, then end the chat. If chat isn’t enough, either side can ask for a call. ${flip('expert', 'Go to the expert side')}`;
   }
   if (phase === 'settling') return `Paying ${first} on Stellar.`;
   if (phase === 'settled') {
     const { receipt } = mine;
-    return `${first} was paid ${usd(receipt.paid)} for ${byWord(mine) ? count(receipt.units, 'word') : `${count(receipt.units, 'second')}`}${receipt.paid <= mine.terms.minFee ? ' (the minimum)' : ''}. ${state?.endTx ? out(state.endTx, 'See it on Stellar') : ''}`;
+    const { chatPart } = mine;
+    const work = `${chatPart ? `${count(chatPart.units, 'word')} and ` : ''}${count(receipt.units, byWord(mine) ? 'word' : 'second')}`;
+    return `${first} was paid ${usd(paidInAll(mine))} for ${work}${!chatPart && receipt.paid <= mine.terms.minFee ? ' (the minimum)' : ''}. ${mine.solved === null ? `As the customer, say if it was solved. ${flip('customer', 'Go to the customer side')}` : ''} ${state?.endTx ? out(state.endTx, 'See it on Stellar') : ''}`;
   }
-  if (chat.handoff) return `Choose Call or Chat on the phone. ${flip('customer', 'Go to the customer side')}`;
-  return 'You play both sides. Ask the assistant anything, or tell it “Take me to an expert”.';
+  if (chat.handoff) return `Tap “Chat with ${first}” on the phone. ${flip('customer', 'Go to the customer side')}`;
+  return chat.messages.some((m) => m.from === 'customer') ? 'You’re the customer. Tell the assistant what went wrong.'
+    : 'You play both sides. Start as the customer: pick a problem on the phone, or write your own.';
 }
 
 const drawSwitch = () => [['customer', 'Customer'], ['expert', 'Expert']].map(([id, label]) =>
@@ -386,8 +449,12 @@ const drawMore = () => `
   <div class="why"><h2>The problem with paying by the month</h2>
     <p>Some questions need an expert: a transfer on hold, a medical bill, a contract. They don’t come all day, but a monthly salary runs all day. So companies pay for the waiting as well as the work, or they hire nobody and leave customers in a queue.</p>
     <p>Here an expert is paid when they help. A five-minute call costs $9. A day with no hard questions costs nothing.</p></div>
+  <div class="why"><h2>What stops an expert dragging it out</h2>
+    <p><b>A limit for each kind of problem.</b> A transfer on hold can earn at most $5.00 by chat and $7.20 by call. Only that much is locked, so the contract can’t pay more.</p>
+    <p><b>Chat first.</b> A call starts only after both have written, and only if both agree.</p>
+    <p><b>The customer has the last word.</b> They say if it was solved. A “no” is recorded on Stellar for the company to review. It doesn’t take the money back.</p></div>
   <div><h2>What it costs</h2>${rows([
-    ['Call', '$0.03 a second'], ['Chat', '$0.05 for each word the expert writes'], ['Minimum', '$1.50'], ['The customer', 'Pays nothing'],
+    ['Call', '$0.03 a second'], ['Chat', '$0.05 for each word the expert writes'], ['Minimum', '$1.50 a case'], ['The customer', 'Pays nothing'],
   ])}<p class="small muted">Payments here are real transactions on Stellar’s test network, using test USDC.</p></div>
   <div><h2>Add it to your website</h2><pre tabindex="0"><code>${esc(snippet())}</code></pre>
   <p>${button('copy', 'Copy the line', 'main')} <a class="btn" href="#company">Set it up</a></p></div>`;
@@ -452,6 +519,7 @@ function tick() {
       if (byWord(s) && lastCost && cost !== lastCost) bump(el);
       lastCost = el.textContent = cost;
     });
+    $$(`${where} [data-live="limit"]`).forEach((el) => { el.hidden = !atLimit(s); });
   }
 }
 setInterval(tick, 250);
@@ -482,6 +550,8 @@ function notice(text) {
 }
 
 // ---------- Audio ----------
+
+const wantsCall = new Set(); // sides of this window that asked for a call or agreed to one
 
 function takeEnd(role) {
   ends[role]?.close();
@@ -515,8 +585,10 @@ function dropAudio() {
 // ---------- Messages from the server ----------
 
 const ANNOUNCE = {
-  INCOMING_CALL: 'Calling the specialist.',
-  CALL_ACCEPTED: 'Call connected.',
+  INCOMING_CALL: 'Asking the specialist.',
+  CALL_ACCEPTED: 'Connected.',
+  CALL_OFFERED: 'A phone call was suggested.',
+  CALL_OFFER_DECLINED: 'Staying in the chat.',
   CALL_DECLINED: 'The specialist can’t answer right now.',
   CALL_UNANSWERED: 'The specialist didn’t answer.',
   CALL_CANCELLED: 'Call cancelled.',
@@ -534,7 +606,6 @@ function onMessage(message) {
   if (type === 'ACTION_FAILED') {
     busy = null;
     if (message.action === 'request') finding = false;
-    if (['request', 'accept'].includes(message.action)) dropAudio();
     render();
     return notice(message.error);
   }
@@ -555,6 +626,11 @@ function onMessage(message) {
     clearTimeout(typingTimer[from]);
     typingTimer[from] = 0;
   }
+  // The microphone opens once both agreed, and only in the windows where they did.
+  if (type === 'CALL_CONNECTING') for (const role of wantsCall) takeEnd(role);
+  if (['CALL_CONNECTING', 'CALL_OFFER_DECLINED', 'CALL_SETTLING'].includes(type)) wantsCall.clear();
+  if (type === 'SETTLE_FAILED' && call.ticket.mode === 'chat') dropAudio();
+  if (type === 'CALL_SETTLED' && call.error) notice(call.error);
   if (type === 'CALL_ACCEPTED') {
     lastCost = '';
     drafts.customer = '';
@@ -583,7 +659,7 @@ if (WIDGET) {
   addEventListener('message', (e) => {
     if (e.source !== parent || !e.data?.hoc) return;
     if (e.data.type === 'identify') { visitor = e.data.customer ?? {}; join(); }
-    if (e.data.type === 'handOver') send('handOver', { reason: e.data.reason, messages: e.data.messages });
+    if (e.data.type === 'handOver') send('handOver', { reason: e.data.reason, messages: e.data.messages, case: e.data.case });
   });
 }
 
@@ -636,9 +712,8 @@ const local = {
   copy: () => navigator.clipboard.writeText(snippet()).then(() => notice('Copied.'), () => notice('Could not copy. Select the line and copy it.')),
 };
 
-function ask(mode) {
-  if (mode === 'call') takeEnd('customer');
-  if (!send('request', { mode })) return notice('Not connected to the server. Trying again now.');
+function ask() {
+  if (!send('request')) return notice('Not connected to the server. Trying again now.');
   finding = true;
   render();
 }
@@ -647,22 +722,30 @@ document.addEventListener('click', (e) => {
   const tab = e.target.closest('[data-tab]');
   if (tab) { expertTab = tab.dataset.tab; return render(); }
   const flip = e.target.closest('button[data-side]');
-  if (flip) { side = flip.dataset.side; return render(); }
+  if (flip) {
+    side = flip.dataset.side;
+    render();
+    // A hidden list can't scroll, so catch up to the newest message now that it shows.
+    const list = $(`#view-${side} [data-chat]`);
+    if (list) list.scrollTop = list.scrollHeight;
+    return;
+  }
   const suggested = e.target.closest('[data-suggest]');
   if (suggested) return act('ask', { text: suggested.dataset.suggest });
   const target = e.target.closest('[data-action]');
   if (!target) return;
-  const { action, role, mode } = target.dataset;
+  const { action, role, yes } = target.dataset;
   if (local[action]) { local[action](role); return render(); }
-  if (action === 'request') return ask(mode);
+  if (action === 'request') return ask();
   if (action === 'cancel' && finding) {
     finding = false;
     dropAudio();
     send('cancel');
     return render();
   }
-  if (action === 'accept' && state.ticket.mode === 'call') takeEnd('expert');
-  act(action, { mode });
+  if (action === 'askCall' || (action === 'answerCall' && yes)) wantsCall.add('customer');
+  if (action === 'offerCall' || (action === 'takeCall' && yes)) wantsCall.add('expert');
+  act(action, { yes: Boolean(yes), solved: Boolean(yes) });
 });
 
 document.addEventListener('input', (e) => {
@@ -677,9 +760,9 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'lock-form') { keep('hoc-staff', $('#staff-key').value); return join(); }
   const role = e.target.dataset.composer;
   if (!role || !drafts[role].trim()) return;
-  // "Call" or "chat, please" typed after the offer works like the buttons.
-  const typed = role === 'customer' && mine.phase === 'idle' && chat.handoff && /^(?:a |yes,? (?:a )?)?(call|chat)(?:,? please)?[.!]?$/i.exec(drafts[role].trim());
-  if (typed) { drafts[role] = ''; return ask(typed[1].toLowerCase()); }
+  // "Yes" or "chat, please" typed after the offer works like the button.
+  const typed = role === 'customer' && mine.phase === 'idle' && chat.handoff && /^(?:yes|ok|okay|sure|(?:yes,? )?chat)(?:,? please)?[.!]?$/i.test(drafts[role].trim());
+  if (typed) { drafts[role] = ''; return ask(); }
   const type = role === 'expert' ? 'reply' : inCall(mine) ? 'say' : 'ask';
   if (!send(type, { text: drafts[role] })) return notice('Not connected to the server. Trying again now.');
   drafts[role] = '';

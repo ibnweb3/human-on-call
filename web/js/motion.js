@@ -9,6 +9,8 @@ const move = (el, frames, duration, easing = EASE, delay = 0) =>
 const rise = (el, delay) => move(el, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 280, EASE, delay);
 
 const POP_MS = 340;
+const GLIDE_MS = 600;
+const gliding = new WeakMap(); // region -> until when its list is still scrolling to the end
 const born = new WeakMap(); // region -> when each new message arrived, so a redraw doesn't cut its pop short
 
 const find = (el, sel) => el.querySelector(sel);
@@ -24,7 +26,7 @@ export function snapshot(el) {
       count: list.querySelectorAll('li:not(.is-typing)').length,
       typing: Boolean(find(list, '.is-typing')),
       top: list.scrollTop,
-      atEnd: near(list),
+      atEnd: near(list) || performance.now() < (gliding.get(el) ?? 0),
     },
   };
 }
@@ -50,7 +52,10 @@ export function animate(el, before) {
   const dots = !before.list.typing && find(list, '.is-typing');
   list.scrollTop = before.list.top;
   // Stay where the reader scrolled to, unless something new came in.
-  if (fresh.length || dots || before.list.atEnd) list.scrollTo({ top: list.scrollHeight, behavior: calm.matches ? 'auto' : 'smooth' });
+  if (fresh.length || dots || before.list.atEnd) {
+    list.scrollTo({ top: list.scrollHeight, behavior: calm.matches || !(fresh.length || dots) ? 'auto' : 'smooth' });
+    if (fresh.length || dots) gliding.set(el, now + GLIDE_MS);
+  }
   if (changed) return;
   const popping = arrivals.map(({ index, at }) => [items[index], now - at]);
   if (dots) popping.push([dots, 0]);

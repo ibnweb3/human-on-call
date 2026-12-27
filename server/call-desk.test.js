@@ -36,7 +36,7 @@ test('a full call: ring, accept, hang up, receipt from the chain', async () => {
   const s = desk.state();
   assert.deepEqual(log.events, ['PAGING', 'INCOMING_CALL', 'CALL_CONNECTING', 'CALL_ACCEPTED', 'CALL_SETTLING', 'CALL_SETTLED']);
   // 90 is the contract's figure; the local timer said 88.
-  assert.deepEqual(s.receipt, { units: 90, seconds: 90, paid: 2.7, deposit: 15, refund: 12.3 });
+  assert.deepEqual(s.receipt, { units: 90, seconds: 90, paid: 2.7, deposit: 15, refund: 12.3, endTx: 'END', callId: 7 });
   assert.equal(s.endTx, 'END');
   assert.deepEqual(log.calls.at(-1), ['endCall', 'support', 7]);
 });
@@ -79,7 +79,7 @@ test('a failed settlement leaves the call open to retry', async () => {
   await desk.accept();
   await desk.end('customer');
   assert.equal(desk.state().phase, 'active');
-  assert.match(desk.state().error, /Network down/);
+  assert.match(desk.state().error, /did not go through/);
   fail = false;
   await desk.end('customer');
   assert.equal(desk.state().phase, 'settled');
@@ -114,7 +114,7 @@ test('chat and photos work only during a call, and bad input is refused', async 
 
 test('the hold can be cleared once, and a new call starts clean', async () => {
   const { desk } = makeDesk();
-  await desk.escalate('support');
+  await desk.escalate('support', { case: { action: {} } });
   assert.throws(() => desk.approve(), /not possible/);
   await desk.accept();
   desk.approve();
@@ -202,4 +202,69 @@ test('what counts as a word', () => {
   assert.equal(countWords('Ẹ káàárọ̀, ẹ ṣé'), 4);
   assert.equal(countWords('👍 - ... !'), 0);
   assert.equal(countWords(undefined), 0);
+});
+
+const CASE = { title: 'Transfer on hold', maxWords: 100, maxCallSecs: 240 };
+
+test('each kind of case locks only its own limit', async () => {
+  const { desk, log } = makeDesk();
+  await desk.escalate('bot', { mode: 'chat', case: CASE });
+  await desk.accept();
+  assert.equal(log.calls[0][2].maxUnits, 100);
+  assert.equal(desk.state().deposit, 5);
+});
+
+test('a chat becomes a call only after both wrote and the other side agrees', async () => {
+  const { desk, log } = makeDesk();
+  await desk.escalate('bot', { mode: 'chat', case: CASE, messages: [{ from: 'customer', text: 'Written to the AI' }] });
+  await desk.accept();
+  desk.say('expert', { text: 'Hi there' });
+  assert.throws(() => desk.offerCall('expert'), /Try by chat first/);
+  desk.say('customer', { text: 'I am lost' });
+  desk.offerCall('expert');
+  await assert.rejects(desk.answerCall('expert', true), /no call to answer/);
+  await desk.answerCall('customer', false);
+  assert.equal(desk.state().ticket.mode, 'chat');
+  desk.offerCall('customer');
+  await desk.answerCall('expert', true);
+  const s = desk.state();
+  assert.deepEqual([s.phase, s.ticket.mode, s.chatPart.endTx], ['active', 'call', 'END']);
+  assert.ok(log.calls.some((c) => c[0] === 'endChat' && c[3] === 2));
+  assert.deepEqual([s.terms.minFee, s.terms.maxUnits, s.messages.length], [0.03, 240, 3]); // the $1.50 minimum is not paid twice
+  assert.throws(() => desk.offerCall('expert'), /already on a call/);
+  await desk.end('customer');
+  await desk.rate(true);
+  assert.equal(log.rows.filter((r) => r.solved).length, 2); // the verdict covers the chat and the call
+  assert.deepEqual(log.rows.filter((r) => r.status === 'active').map((r) => r.mode), ['chat', 'call']);
+});
+
+test('if the call cannot start, the chat stays paid and the case ends there', async () => {
+  let starts = 0;
+  const { desk } = makeDesk({ prepareStart: () => async () => {
+    starts += 1;
+    if (starts > 1) throw new Error('Cap reached.');
+    return { hash: 'START', result: 7n, closedAt: 1000 };
+  } });
+  await desk.escalate('bot', { mode: 'chat', case: CASE });
+  await desk.accept();
+  desk.say('expert', { text: 'Hi' });
+  desk.say('customer', { text: 'Hi' });
+  desk.offerCall('expert');
+  await desk.answerCall('customer', true);
+  assert.equal(desk.state().phase, 'settled');
+  assert.match(desk.state().error, /Cap reached/);
+  assert.equal(desk.state().receipt.paid, 2.7);
+});
+
+test('the customer says if it was solved, and "no" is flagged on chain', async () => {
+  for (const [solved, flags] of [[true, 0], [false, 1]]) {
+    const { desk, log } = makeDesk();
+    await desk.escalate('bot', { mode: 'chat', case: CASE });
+    await desk.accept();
+    await desk.end('customer');
+    await desk.rate(solved);
+    await assert.rejects(desk.rate(true), /already answered/);
+    assert.equal(log.calls.filter(([n]) => n === 'flagDispute').length, flags);
+    assert.ok(log.rows.some((r) => r.solved === solved));
+  }
 });

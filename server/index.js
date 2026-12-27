@@ -7,7 +7,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { makeAssistant } from './assistant.js';
 import { Chats } from './chats.js';
-import { CallDesk, receiptFrom } from './call-desk.js';
+import { CallDesk, receiptFrom, TERMS } from './call-desk.js';
 import { openHistory } from './history.js';
 import { setup } from './setup.js';
 import { escrow, explorer, usdcBalance } from './stellar.js';
@@ -38,7 +38,8 @@ const toStaff = (message) => sockets().filter((c) => c.staff).forEach((c) => sen
 function visitorView(session) {
   const { ticket, source, summon, startTx, endTx, disputeTx, ...call } = desk.state();
   if (!ticket || ticket.session !== session) return { phase: 'idle' };
-  return { ...call, ticket: { id: ticket.id, mode: ticket.mode } };
+  const { title, action } = ticket.case;
+  return { ...call, ticket: { id: ticket.id, mode: ticket.mode, case: { title, action } } };
 }
 function staffView() {
   const state = desk.state();
@@ -57,7 +58,7 @@ const chats = new Chats({
   notify: (chat) => sockets().filter((c) => c.session === chat.session).forEach((c) => send(c, { type: 'CHAT', chat: chatFor(chat) })),
 });
 
-const RING_MS = 60_000;
+const RING_MS = 120_000;
 const AWAY_MS = 20_000;
 let ringTimer;
 
@@ -119,9 +120,9 @@ app.use(express.static(WEB));
 const paging = new Map(); // visitor session -> their request that is still being paid for
 
 /** The AI pays over x402 to page the specialist. If that payment fails, the support desk pays. */
-async function request(session, mode) {
+async function request(session) {
   if (paging.has(session)) return;
-  const ticket = chats.ticket(session, mode);
+  const ticket = chats.ticket(session);
   if (!sockets().some((c) => c.staff && ['both', 'expert'].includes(c.view))) {
     throw new Error('No specialist is online right now. Please try again later.');
   }
@@ -165,8 +166,8 @@ function showTyping(session, from) {
 
 const forVisitor = {
   async ask({ session }, { text }) { await chats.ask(session, text); },
-  async handOver({ session }, { reason, messages }) { chats.handOver(session, { reason, messages }); },
-  async request(ws, { mode }) { audioEnd.customer = ws; await request(ws.session, mode); },
+  async handOver({ session }, message) { chats.handOver(session, message); },
+  async request(ws) { await request(ws.session); },
 };
 // These also need the call on the desk to be the visitor's own.
 const forCaller = {
@@ -174,11 +175,15 @@ const forCaller = {
   async hangUp() { await desk.end('customer'); },
   async say(_ws, { text, photo }) { desk.say('customer', { text, photo }); },
   async typing(ws) { showTyping(ws.session, 'customer'); },
-  async dispute() { await desk.dispute(); },
+  async askCall(ws) { audioEnd.customer = ws; desk.offerCall('customer'); },
+  async answerCall(ws, { yes }) { if (yes) audioEnd.customer = ws; await desk.answerCall('customer', yes === true); },
+  async rate(_ws, { solved }) { await desk.rate(solved === true); },
   async reset() { desk.reset(); },
 };
 const forStaff = {
-  async accept(ws) { audioEnd.expert = ws; await desk.accept(); },
+  async accept() { await desk.accept(); },
+  async offerCall(ws) { audioEnd.expert = ws; desk.offerCall('expert'); },
+  async takeCall(ws, { yes }) { if (yes) audioEnd.expert = ws; await desk.answerCall('expert', yes === true); },
   async decline() { desk.cancel('CALL_DECLINED'); },
   async settle() { await desk.end('expert'); },
   async reply(_ws, { text }) { desk.say('expert', { text }); },
@@ -198,7 +203,7 @@ function join(ws, { session, view, customer, key }) {
   const wantsStaff = ['both', 'expert', 'company'].includes(view);
   const allowed = !env.STAFF_KEY || (typeof key === 'string' && sameText(key, env.STAFF_KEY));
   Object.assign(ws, { session, view, staff: wantsStaff && allowed });
-  const { name, suggestions, expert, action } = company;
+  const { name, suggestions, expert, cases } = company;
   send(ws, {
     type: 'JOINED',
     ...viewsFor(ws),
@@ -206,7 +211,8 @@ function join(ws, { session, view, customer, key }) {
     treasury: ws.staff ? treasury : null,
     locked: wantsStaff && !allowed,
     config: {
-      company: { name, suggestions, expert, action },
+      company: { name, suggestions, expert, cases: cases.map(({ title, maxWords, maxCallSecs }) => ({ title, maxWords, maxCallSecs })) },
+      terms: TERMS,
       assistant: assistant.kind,
       contractUrl: explorer.contract(chain.contractId),
     },

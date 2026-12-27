@@ -1,5 +1,7 @@
 // One private AI chat per visitor, kept in memory only. The session id is a random value
 // made by the visitor's browser, and it is the only way to reach that chat.
+import { caseOf } from './assistant.js';
+
 const SESSION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const MAX_CHATS = 2000;
 const MAX_QUESTIONS = 40;
@@ -46,31 +48,33 @@ export class Chats {
     if (++chat.questions > MAX_QUESTIONS) throw new Error('This chat is too long for the assistant. Ask for a specialist instead.');
     chat.thinking = true;
     this.#add(chat, 'customer', question);
-    const { reply, handoff, reason } = (await Promise.all([this.assistant(chat), pause(this.pauseMs)]))[0];
+    const { reply, handoff, reason, case: kind } = (await Promise.all([this.assistant(chat), pause(this.pauseMs)]))[0];
     chat.thinking = false;
-    if (handoff) chat.handoff = { reason };
+    if (handoff) chat.handoff = { reason, case: kind };
     this.#add(chat, 'assistant', reply);
   }
 
   /** The website's own AI hands over: bring its chat along and offer the specialist. */
-  handOver(session, { reason, messages } = {}) {
+  handOver(session, { reason, messages, case: kind } = {}) {
     const chat = this.#get(session);
     if (Array.isArray(messages) && messages.length) {
       chat.messages = messages.slice(-30).map((m) => ({
         from: m?.from === 'customer' ? 'customer' : 'assistant', text: clean(m?.text, 1500), at: this.now(),
       })).filter((m) => m.text);
     }
-    chat.handoff = { reason: clean(reason, 300) };
+    chat.handoff = { reason: clean(reason, 300), case: clean(kind, 40) };
     this.notify(chat);
   }
 
   /** Everything the specialist sees before accepting. Internal facts never go to the visitor. */
-  ticket(session, mode) {
+  ticket(session) {
     const chat = this.#get(session);
     if (!chat.handoff) throw new Error('Tell the assistant what you need first.');
     const { name, reference, summary, photo } = chat.customer;
+    const { id: caseId, title, steps, action, maxWords, maxCallSecs } = caseOf(this.company, chat.handoff.case);
     return {
-      session, mode: mode === 'chat' ? 'chat' : 'call',
+      session, mode: 'chat', // always a chat first. It can become a call if both sides agree
+      case: { id: caseId, title, steps, action, maxWords, maxCallSecs },
       id: reference || `HC-${session.slice(0, 4).toUpperCase()}`,
       customer: name, summary, photo, reason: chat.handoff.reason,
       facts: this.company.sampleTickets[reference]?.facts ?? [],

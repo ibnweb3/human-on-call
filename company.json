@@ -2,8 +2,9 @@
   "name": "Sample Pay",
   "greeting": "Hi! I'm the Sample Pay assistant. What can I help with?",
   "suggestions": [
-    "Take me to an expert",
-    "My $5,000 transfer is stuck and my supplier needs it today",
+    "My transfer is stuck",
+    "I paid the wrong person",
+    "I see a payment I didn’t make",
     "What are your fees?"
   ],
   "articles": [
@@ -97,16 +98,104 @@
       "answer": "You’re welcome. Is there anything else?"
     }
   ],
+  "cases": [
+    {
+      "id": "hold",
+      "title": "Transfer on hold",
+      "keywords": [
+        "stuck",
+        "hold",
+        "held",
+        "blocked",
+        "pending",
+        "delayed",
+        "release"
+      ],
+      "maxWords": 100,
+      "maxCallSecs": 240,
+      "reply": "That transfer is on hold for a check, and I’m not allowed to release it. David can. He can chat with you now.",
+      "steps": [
+        "Ask for the full name on their ID, and the amount.",
+        "If they can give you both, release the transfer."
+      ],
+      "action": {
+        "label": "Release the transfer",
+        "done": "Transfer released",
+        "event": "David released the transfer. Status: Sent.",
+        "headline": "Your transfer is on its way"
+      }
+    },
+    {
+      "id": "wrong-person",
+      "title": "Paid the wrong person",
+      "keywords": [
+        "wrong",
+        "mistake",
+        "mistakenly",
+        "recall",
+        "refund"
+      ],
+      "maxWords": 120,
+      "maxCallSecs": 300,
+      "reply": "I can’t pull a payment back myself, but David can ask the other bank to return it. He can chat with you now.",
+      "steps": [
+        "Ask who they paid, how much and when.",
+        "Send the recall request.",
+        "Say the other bank decides, so it isn’t guaranteed."
+      ],
+      "action": {
+        "label": "Send the recall request",
+        "done": "Recall request sent",
+        "event": "David asked the other bank to return the payment. Status: Recall requested.",
+        "headline": "We’ve asked for your money back"
+      }
+    },
+    {
+      "id": "not-me",
+      "title": "Payment they didn’t make",
+      "keywords": [
+        "fraud",
+        "stolen",
+        "hacked",
+        "unauthorized",
+        "unauthorised",
+        "scam",
+        "recognise",
+        "recognize"
+      ],
+      "phrases": [
+        "didn't make",
+        "did not make",
+        "not me"
+      ],
+      "maxWords": 120,
+      "maxCallSecs": 300,
+      "reply": "Let’s protect your account first. David can freeze it and look at that payment. He can chat with you now.",
+      "steps": [
+        "Freeze the account first.",
+        "Ask which payment they don’t recognise.",
+        "Tell them never to share a code or password, even with us."
+      ],
+      "action": {
+        "label": "Freeze the account",
+        "done": "Account frozen",
+        "event": "David froze the account. Status: No money can leave.",
+        "headline": "Your account is protected"
+      }
+    },
+    {
+      "id": "other",
+      "title": "Something else",
+      "keywords": [],
+      "maxWords": 80,
+      "maxCallSecs": 180,
+      "steps": [
+        "Ask one clear question first.",
+        "Answer it, then check they’re happy."
+      ]
+    }
+  ],
   "handoff": {
-    "keywords": [
-      "stuck",
-      "hold",
-      "held",
-      "blocked",
-      "urgent",
-      "complaint",
-      "fraud"
-    ],
     "personKeywords": [
       "human",
       "person",
@@ -116,20 +205,14 @@
       "expert",
       "call"
     ],
-    "personReply": "Of course. David can help you now. Would you like a call or a chat?",
-    "reply": "This needs a specialist, because I’m not allowed to release a transfer myself. Would you like a call or a chat?",
-    "unsure": "I'm not sure about that one, and I don't want to guess. A specialist can help. Would you like a call or a chat?"
+    "personReply": "Of course. In a few words, what’s the problem? David will read it before he answers.",
+    "unsure": "I’m not sure about that one, and I don’t want to guess. David can chat with you now.",
+    "reply": "I’ve noted what you need and I’m passing it to David. He can chat with you now."
   },
   "expert": {
     "name": "David S.",
     "role": "Senior Specialist",
     "team": "Compliance Expert"
-  },
-  "action": {
-    "label": "Approve Compliance Override",
-    "done": "Compliance Override Approved",
-    "event": "David cleared the hold.",
-    "headline": "Your transfer is on its way"
   },
   "sampleTickets": {
     "TX-8841": {
@@ -137,9 +220,8 @@
       "photo": "img/amara.jpg",
       "summary": "$5,000 USD → NGN transfer",
       "facts": [
-        "The $5,000 transfer has been on hold for 26 hours.",
-        "The sender’s name is close to a name on a watch list. Date of birth and country don’t match.",
-        "A second ID would confirm it’s not the same person."
+        "On hold for 26 hours.",
+        "The sender’s name is close to one on a watch list. The date of birth and country don’t match."
       ]
     }
   }

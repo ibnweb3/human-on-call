@@ -12,9 +12,20 @@ Everything except `src` is optional. Voice calls need your page to be on `https:
 |---|---|
 | `HumanOnCall.open()`, `.close()` | Shows or hides the chat |
 | `HumanOnCall.identify({ name, reference, summary })` | Says who is signed in |
-| `HumanOnCall.handoff({ reason, messages })` | Your AI gives up: opens the chat with its conversation and offers the specialist |
+| `HumanOnCall.handoff({ reason, case, messages })` | Your AI gives up: opens the chat with its conversation and offers the specialist |
 
 The script loads `async`, so call these after a click or once `window.HumanOnCall` exists.
+
+## Kinds of problem
+
+`cases` in `company.json` lists what your specialist handles. Each one has:
+
+- `maxWords` and `maxCallSecs`: the most a chat or a call can be paid for. Only that much is locked.
+- `steps`: what the specialist should do.
+- `action`: an optional one-click fix. In this demo it only updates the app.
+- `keywords`: how the built-in helper spots it. A model or your own bot picks the `case` itself.
+
+Anything unknown becomes `other`, so keep that one, with a low limit.
 
 ## Your own bot
 
@@ -27,10 +38,10 @@ Set `BOT_URL` in `.env`. For each customer message we send:
 Answer within 15 seconds:
 
 ```json
-{ "reply": "Let me get someone for you.", "handoff": true, "reason": "Lost parcel over $500" }
+{ "reply": "Let me get someone for you.", "handoff": true, "reason": "Lost parcel over $500", "case": "other" }
 ```
 
-`handoff: true` shows the Call and Chat buttons. The specialist sees `reason` and the conversation before accepting. If your bot fails, the customer is offered the specialist instead.
+`handoff: true` offers a chat with the specialist. `case` is an `id` from `cases`, and sets the pay limit. The specialist sees `reason` and the conversation before accepting. If your bot fails, the customer is offered the specialist instead.
 
 ## Any OpenAI-compatible model
 

@@ -5,7 +5,7 @@
 // From your own code:
 //   HumanOnCall.open()
 //   HumanOnCall.identify({ name, reference, summary })
-//   HumanOnCall.handoff({ reason, messages: [{ from: 'customer' | 'assistant', text }] })
+//   HumanOnCall.handoff({ reason, case, messages: [{ from: 'customer' | 'assistant', text }] })
 (() => {
   const script = document.currentScript;
   if (!script || window.HumanOnCall) return;
@@ -82,7 +82,7 @@
     open,
     close,
     identify(who) { customer = { ...customer, ...who }; if (ready) tell({ type: 'identify', customer }); },
-    handoff({ reason, messages } = {}) { open(); tell({ type: 'handOver', reason, messages }); },
+    handoff({ reason, messages, case: kind } = {}) { open(); tell({ type: 'handOver', reason, messages, case: kind }); },
   };
 
   const start = () => {
