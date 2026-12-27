@@ -1,6 +1,7 @@
 # Human on Call
 
-Add one line to your website. Your AI answers customers first, and when it can't help, it brings in a vetted specialist by call or chat.
+Companies pay experts a monthly salary to be there when a customer gets stuck, and pay them just the same on days nobody does.
+Human on Call replaces the waiting: your AI answers first, and brings in a vetted specialist by call or chat only when it can't help.
 You pay the specialist in USDC on Stellar: by the second on a call, by the word they write in a chat.
 The customer pays nothing and never sees a wallet, a gas fee or a popup.
 

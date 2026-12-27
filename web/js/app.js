@@ -366,6 +366,9 @@ const drawSwitch = () => [['customer', 'Customer'], ['expert', 'Expert']].map(([
   `<button type="button" data-side="${id}" aria-pressed="${side === id}">${label}${id === 'expert' && state?.phase === 'ringing' ? '<i class="dot"></i><span class="sr">, someone is waiting</span>' : ''}</button>`).join('');
 
 const drawMore = () => `
+  <div class="why"><h2>The problem with paying by the month</h2>
+    <p>Some questions need an expert: a transfer on hold, a medical bill, a contract. They don’t come all day, but a monthly salary runs all day. So companies pay for the waiting as well as the work, or they hire nobody and leave customers in a queue.</p>
+    <p>Here an expert is paid when they help. A five-minute call costs $9. A day with no hard questions costs nothing.</p></div>
   <div><h2>What it costs</h2>${rows([
     ['Call', '$0.03 a second'], ['Chat', '$0.05 for each word the expert writes'], ['Minimum', '$1.50'], ['The customer', 'Pays nothing'],
   ])}<p class="small muted">Payments here are real transactions on Stellar’s test network, using test USDC.</p></div>

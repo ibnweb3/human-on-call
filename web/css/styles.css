@@ -35,23 +35,25 @@ button:disabled { cursor: default; opacity: .5; }
 :focus-visible { outline: 2px solid var(--mine); outline-offset: 2px; }
 
 /* ---------- The page ---------- */
-.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; max-width: 1040px; margin: 0 auto; padding: 18px 24px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; max-width: 1240px; margin: 0 auto; padding: 16px 24px; }
 .top nav { display: flex; flex-wrap: wrap; gap: 6px 20px; }
 .top nav a { text-decoration: none; }
 .top nav a:hover { text-decoration: underline; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; }
-main { max-width: 1040px; margin: 0 auto; padding: 0 24px 64px; }
-.intro { max-width: 760px; padding: 8px 0 28px; }
-.intro h1 { font-size: clamp(25px, 4vw, 32px); line-height: 1.15; letter-spacing: -.025em; text-wrap: balance; }
-.intro p { margin-top: 8px; font-size: 15px; color: var(--muted); }
-.try-head { margin-bottom: 18px; }
-.try-head h2, .more h2 { font-size: 20px; letter-spacing: -.01em; }
-.guide { min-height: 23px; margin-top: 4px; font-size: 15px; color: var(--muted); }
+main { max-width: 1240px; margin: 0 auto; padding: 0 24px 64px; }
+/* The text, the phone and the expert's window share one screen, so their height follows the window's. */
+.hero { --h: clamp(400px, 100dvh - 116px, 528px); display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: center; gap: 40px; }
+.intro h1 { font-size: 29px; line-height: 1.14; letter-spacing: -.025em; text-wrap: balance; }
+.intro p { margin-top: 12px; color: var(--muted); }
+.copy h2 { margin-top: 26px; font-size: 17px; }
+.more h2 { font-size: 20px; letter-spacing: -.01em; }
+.guide { min-height: 62px; margin-top: 4px; color: var(--muted); }
 .flip { display: none; padding: 0; border: 0; background: none; color: var(--mine); text-decoration: underline; text-underline-offset: 3px; }
 .switch { display: none; }
-.stage { display: grid; grid-template-columns: 264px minmax(0, 660px); justify-content: space-between; align-items: start; gap: 40px; }
+.stage { display: grid; grid-template-columns: calc(var(--h) / 2) minmax(0, 1fr); align-items: start; gap: 32px; }
 .label { margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
-.more { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 56px; margin-top: 72px; }
+.more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 56px; margin-top: 64px; padding-top: 40px; border-top: 1px solid var(--line); }
+.more .why { grid-column: 1 / -1; max-width: 680px; font-size: 16px; }
 .more > div > * + * { margin-top: 14px; }
 .notice {
   position: fixed; z-index: 10; top: 16px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
@@ -60,7 +62,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 0 24px 64px; }
 
 /* ---------- The phone ---------- */
 .phone {
-  position: relative; width: 264px; height: 528px; padding: 8px; border-radius: 46px; background: #0b0b0c;
+  position: relative; width: calc(var(--h) / 2); height: var(--h); padding: 8px; border-radius: 46px; background: #0b0b0c;
   box-shadow: inset 0 0 0 1.5px #55544f, inset 0 0 0 3px #1d1d1f, 0 18px 36px rgb(40 36 24 / .2), 0 2px 6px rgb(40 36 24 / .2);
 }
 .phone::before, .phone::after { content: ""; position: absolute; width: 3px; border-radius: 2px; background: #3a3936; }
@@ -68,7 +70,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 0 24px 64px; }
 .phone::after { right: -2px; top: 132px; height: 58px; }
 .phone-in { height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 38px; background: var(--panel); }
 .phone-bar { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 9px 20px 5px 24px; font-size: 12px; font-weight: 600; }
-.island { width: 74px; height: 21px; border-radius: 11px; background: #0b0b0c; }
+.island { width: 62px; height: 21px; border-radius: 11px; background: #0b0b0c; }
 .phone-bar svg { justify-self: end; }
 .phone-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13px; }
 .home { flex: none; width: 96px; height: 4px; margin: 5px auto 6px; border-radius: 2px; background: var(--ink); }
@@ -129,7 +131,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 0 24px 64px; }
 .composer input { flex: 1; width: 0; min-height: 34px; padding: 6px 13px; border: 1px solid var(--line-strong); border-radius: 17px; }
 .round { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--theirs); }
 .round.send { background: var(--mine); color: #fff; }
-.tally { width: 100%; padding: 0 13px 2px; font-size: 12px; color: var(--muted); }
+.tally { width: 100%; min-height: 20px; padding: 0 13px 2px; font-size: 12px; color: var(--muted); }
 
 /* ---------- The expert's window ---------- */
 .window { overflow: hidden; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: 0 18px 40px rgb(40 36 24 / .13); }
@@ -141,7 +143,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 0 24px 64px; }
 .address { flex: 1; min-width: 0; padding: 3px 12px; border-radius: 12px; background: var(--panel); font-size: 12px; color: var(--muted); }
 .pop { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; }
 .pop:hover { background: rgb(0 0 0 / .07); }
-#view-expert { height: 488px; display: flex; flex-direction: column; font-size: 13px; }
+#view-expert { height: calc(var(--h) - 40px); display: flex; flex-direction: column; font-size: 13px; }
 .site-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 0 14px; border-bottom: 1px solid var(--line); }
 .tabs { display: flex; align-self: stretch; gap: 16px; }
 .tabs button { padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); }
@@ -222,13 +224,15 @@ th { font-size: 12px; font-weight: 500; color: var(--muted); border-top: 0; }
 .cap-form div { width: 120px; }
 
 /* ---------- One view on its own: #customer, #expert, #company, and the widget ---------- */
-body:not([data-view="both"]) :is(.intro, .try-head, .label, .more, .switch),
+body:not([data-view="both"]) :is(.copy, .label, .more),
 body:not([data-view="company"]) .side-company,
-[data-view="company"] .try,
+[data-view="company"] .hero,
 :is([data-view="customer"], [data-view="widget"]) .side-expert,
 [data-view="expert"] :is(.side-customer, .window-bar),
 [data-view="widget"] :is(.top, .phone-bar, .home) { display: none; }
-[data-view="customer"] .stage { display: grid; grid-template-columns: 264px; justify-content: center; padding-top: 12px; }
+body:not([data-view="both"]) .hero { display: block; }
+body[data-view="company"] .hero { display: none; }
+[data-view="customer"] .stage { display: grid; grid-template-columns: auto; justify-content: center; padding-top: 12px; }
 [data-view="expert"] .stage { grid-template-columns: minmax(0, 860px); justify-content: center; }
 [data-view="expert"] #view-expert { height: min(600px, calc(100dvh - 110px)); }
 [data-view="expert"] .desk { grid-template-columns: minmax(0, 1fr) 240px; }
@@ -239,24 +243,39 @@ body:not([data-view="company"]) .side-company,
 [data-view="widget"] .phone-in { border-radius: 0; }
 [data-view="widget"] .phone-screen { font-size: 14px; }
 
-/* Too narrow for both sides: show one and switch between them. */
-@media (max-width: 860px) {
+/* Too narrow for both sides: show one next to the text, and switch between them. */
+@media (max-width: 1160px) {
+  [data-view="both"] .hero { --h: clamp(400px, 100dvh - 84px, 528px); }
   [data-view="both"] .stage { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   [data-view="both"] .label { display: none; }
-  [data-view="both"] .switch { display: flex; width: max-content; margin: 0 auto 20px; padding: 3px; border-radius: 10px; background: #e9e7e1; }
+  [data-view="both"] .switch { display: flex; width: max-content; margin-top: 12px; padding: 3px; border-radius: 10px; background: #e9e7e1; }
   .switch button { min-height: 34px; padding: 4px 20px; border: 0; border-radius: 8px; background: none; }
   .switch button[aria-pressed="true"] { background: var(--panel); font-weight: 500; box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
   .switch .dot { margin: 0 0 1px 7px; background: var(--stop); }
   [data-side="customer"][data-view="both"] .side-expert, [data-side="expert"][data-view="both"] .side-customer { display: none; }
   .side-expert { width: 100%; }
   [data-side="customer"] .flip[data-side="expert"], [data-side="expert"] .flip[data-side="customer"] { display: inline; }
-  .more { grid-template-columns: minmax(0, 1fr); margin-top: 48px; }
+}
+@media (max-width: 860px) {
+  .hero { grid-template-columns: minmax(0, 1fr) auto; gap: 28px; }
+  .intro h1 { font-size: 24px; }
+  /* The expert's window needs the full width, so the text makes room for it. */
+  [data-view="both"][data-side="expert"] .hero { --h: clamp(400px, 100dvh - 178px, 528px); grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  [data-view="both"][data-side="expert"] :is(.intro, .copy h2) { display: none; }
+  [data-side="expert"] .copy { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  [data-side="expert"] .guide { min-height: 42px; margin: 0; }
+  [data-side="expert"] .switch { flex: none; margin: 0 !important; }
+  .more { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  [data-view="both"] .hero, [data-view="both"][data-side="expert"] .hero { --h: clamp(400px, 100dvh - 150px, 528px); grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .guide { min-height: 0; }
+  [data-side="expert"] .copy { display: block; }
+  [data-view="both"] .switch, [data-side="expert"] .switch { margin: 12px auto 0 !important; }
 }
 @media (max-width: 560px) {
   .top, main { padding-inline: 16px; }
-  .intro { padding: 8px 0 28px; }
   .duo { grid-template-columns: 1fr; }
-  #view-expert { height: 540px; }
   .desk, [data-view="expert"] .desk { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .rail { gap: 8px; padding: 10px 12px; border-left: 0; border-top: 1px solid var(--line); max-height: 290px; }
   input { font-size: 16px; }
