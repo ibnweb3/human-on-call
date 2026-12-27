@@ -10,11 +10,11 @@ import {
 } from './stellar.js';
 
 const WASM = new URL('../contracts/escrow/human_on_call.wasm', import.meta.url);
-const ROLES = ['TREASURY', 'MAYA', 'BOT', 'DAVID', 'RELAYER'];
+const ROLES = ['TREASURY', 'SUPPORT', 'BOT', 'DAVID', 'RELAYER'];
 const SWAP_XLM = '2000';
 const TREASURY_MIN_USDC = 30;
 const BOT_USDC = '5';
-const DAILY_CAP = 20;
+const DAILY_CAP = 50;
 const MAX_RATE = 0.05;
 const ALLOWANCE = 500;
 const ALLOWANCE_LEDGERS = 500_000; // about 29 days
@@ -98,7 +98,7 @@ export async function setup(log = console.log) {
       await treasury(env.CONTRACT_ID, 'init', arg.address(app.address.treasury), arg.address(USDC_CONTRACT))
         .catch((e) => { if (e.code !== 1) throw e; });
       await treasury(env.CONTRACT_ID, 'set_expert', arg.address(app.address.david), arg.bool(true));
-      await app.setLimit('maya', DAILY_CAP, MAX_RATE);
+      await app.setLimit('support', DAILY_CAP, MAX_RATE);
       await app.setLimit('bot', DAILY_CAP, MAX_RATE);
     }
     const { sequence } = await server.getLatestLedger();

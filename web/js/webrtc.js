@@ -1,19 +1,18 @@
-// One end of the whisper call. Audio goes straight between the two browsers; the
+// One end of the voice call. Audio goes straight between the two browsers; the
 // server only passes the connection details (offer, answer, ICE candidates).
 
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-export class WhisperEnd {
+export class CallAudio {
   /**
-   * @param role      'maya' or 'david'. Maya's side makes the offer.
+   * @param role      'customer' or 'expert'. The customer's side makes the offer.
    * @param send      sends a signaling message to the other side
    * @param onStatus  called with: connecting, connected, no-mic, failed
    * @param onLevel   called with the incoming voice level, 0 to 1
-   * @param muted     true when both ends share a window, to avoid an echo loop
    */
-  constructor({ role, send, onStatus, onLevel, muted }) {
-    Object.assign(this, { role, send, onStatus, onLevel, muted });
-    this.other = role === 'maya' ? 'david' : 'maya';
+  constructor({ role, send, onStatus, onLevel }) {
+    Object.assign(this, { role, send, onStatus, onLevel, micOn: true, soundOn: true });
+    this.other = role === 'customer' ? 'expert' : 'customer';
     this.closed = false;
     // Ask for the microphone at the click, before billing starts.
     this.mic = navigator.mediaDevices
@@ -27,6 +26,7 @@ export class WhisperEnd {
       const mic = await this.mic;
       if (this.closed) return;
       this.hasMic = Boolean(mic);
+      this.setMic(this.micOn);
       this.onStatus('connecting', this.hasMic);
       const pc = this.pc = new RTCPeerConnection({ iceServers: ICE });
       if (mic) mic.getTracks().forEach((t) => pc.addTrack(t, mic));
@@ -37,7 +37,7 @@ export class WhisperEnd {
         if (pc.connectionState === 'connected') this.onStatus('connected', this.hasMic);
         if (pc.connectionState === 'failed') this.onStatus('failed', this.hasMic);
       };
-      if (this.role === 'maya') {
+      if (this.role === 'customer') {
         await pc.setLocalDescription();
         this.#signal({ description: pc.localDescription });
       }
@@ -60,6 +60,16 @@ export class WhisperEnd {
     });
   }
 
+  setMic(on) {
+    this.micOn = on;
+    this.mic.then((m) => m?.getAudioTracks().forEach((t) => { t.enabled = on; }));
+  }
+
+  setSound(on) {
+    this.soundOn = on;
+    if (this.audio) this.audio.muted = !on;
+  }
+
   close() {
     this.closed = true;
     cancelAnimationFrame(this.frame);
@@ -71,7 +81,7 @@ export class WhisperEnd {
 
   #queue(job) {
     this.jobs = this.jobs.then(() => (this.closed ? undefined : job())).catch((e) => {
-      console.error('Whisper audio:', e);
+      console.error('Call audio:', e);
       if (!this.closed) this.onStatus('failed', this.hasMic);
     });
   }
@@ -81,7 +91,7 @@ export class WhisperEnd {
   #play(stream) {
     this.audio = new Audio();
     this.audio.srcObject = stream;
-    this.audio.muted = this.muted;
+    this.audio.muted = !this.soundOn;
     this.audio.play().catch(() => {});
     // Drives the level bars from the real incoming audio.
     this.context = new AudioContext();

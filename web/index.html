@@ -4,35 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Human on Call</title>
-  <meta name="description" content="Put a vetted specialist in a support agent's ear, paid by the second in USDC on Stellar.">
+  <meta name="description" content="A stuck customer talks to a vetted specialist in seconds. The company pays by the second in USDC on Stellar.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="/">
-      <img src="favicon.svg" alt="" width="28" height="28">
-      <span>Human on Call</span>
-    </a>
-    <div class="tabs" role="tablist" aria-label="Choose a screen">
-      <button role="tab" id="tab-maya" aria-controls="view-maya" data-view="maya">Maya’s desk</button>
-      <button role="tab" id="tab-david" aria-controls="view-david" data-view="david">David’s console<span class="dot" hidden><span class="sr">, incoming call</span></span></button>
-      <button role="tab" id="tab-treasury" aria-controls="view-treasury" data-view="treasury">Treasury</button>
-    </div>
-    <span class="network"><span id="link-state">Connecting</span></span>
-  </header>
-
   <p id="notice" class="notice" role="alert" hidden></p>
   <p id="announce" class="sr" aria-live="polite"></p>
 
   <main>
-    <section id="view-maya" role="tabpanel" aria-labelledby="tab-maya" tabindex="-1" hidden></section>
-    <section id="view-david" role="tabpanel" aria-labelledby="tab-david" tabindex="-1" hidden></section>
-    <section id="view-treasury" role="tabpanel" aria-labelledby="tab-treasury" tabindex="-1" hidden></section>
+    <section id="customer" class="side-customer" aria-labelledby="label-customer">
+      <h2 id="label-customer" class="label">Customer view</h2>
+      <div class="phone">
+        <div class="phone-bar" aria-hidden="true">
+          <span id="phone-time"></span>
+          <i class="island"></i>
+          <svg viewBox="0 0 46 12" width="46" height="12" fill="currentColor"><path d="M0 8h2.5v4H0zM4 5.5h2.5V12H4zM8 3h2.5v9H8zM12 0h2.5v12H12z"/><rect x="21.5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="23.5" y="2.5" width="17" height="7" rx="1.5"/><path d="M44 4v4c1.300-.4 1.300-3.600 0-4z"/></svg>
+        </div>
+        <div id="view-customer" class="phone-screen"></div>
+      </div>
+    </section>
+
+    <section id="expert" class="side-expert" aria-labelledby="label-expert">
+      <h2 id="label-expert" class="label">Expert view</h2>
+      <div class="window">
+        <div class="window-bar">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <a class="address" href="#expert" target="_blank" rel="noopener">Open this side in its own window</a>
+        </div>
+        <div id="view-expert"></div>
+      </div>
+    </section>
+
+    <section id="company" class="side-company" aria-labelledby="label-company">
+      <h2 id="label-company" class="label">Company view</h2>
+      <div class="window"><div id="view-company"></div></div>
+    </section>
   </main>
+
+  <footer id="controls" class="controls"></footer>
 
   <noscript><p class="notice">This app needs JavaScript for live calls.</p></noscript>
   <script type="module" src="js/app.js"></script>

@@ -1,10 +1,10 @@
 # Human on Call
 
-A support agent stuck on a hard call gets a vetted specialist in their ear within seconds, paid by the second in USDC on Stellar.
+A customer stuck on a problem support can't fix talks to a vetted specialist within seconds, and the company pays by the second in USDC on Stellar.
 The company locks a small deposit, the specialist is paid for the exact time, and the rest comes back in the same transaction.
-The agent never sees a wallet, a gas fee or a popup.
+The customer pays nothing and never sees a wallet, a gas fee or a popup.
 
-![Maya's desk during a live call: 12 seconds in, $1.50 to David, $7.50 going back to the treasury](docs/img/live-call.png)
+![A live call: Amara on her phone on the left, David's window on the right with his pay climbing](docs/img/live-call.png)
 
 ## Run it
 
@@ -16,10 +16,12 @@ npm install && npm run dev
 
 The first run takes about a minute. It creates its own testnet accounts, swaps free test XLM for Circle's testnet USDC and deploys its own copy of the contract. Then open http://localhost:3000.
 
-1. Click **Escalate to compliance specialist** on Maya's desk.
-2. Open http://localhost:3000/#david in a second window and click **Accept whisper call**. Allow the microphone in both.
-3. End the call from either side. The receipt links to the transaction on Stellar Expert.
-4. In **Treasury**, set Maya's cap to $5 and escalate again. The contract refuses, and David's screen never rings.
+1. On the phone, click **Talk to a specialist**. On the right, click **Accept call**.
+2. Chat, send the sample ID, and click **Approve Compliance Override**.
+3. End the call from either side. David's receipt links to the transactions on Stellar Expert.
+4. Under **Company balance and caps**, set the support desk's cap to $10 and call again. The contract refuses, and David's screen never rings.
+
+To hear the call, open http://localhost:3000/#customer and http://localhost:3000/#expert in two windows and allow the microphone in both. In one window the sound is off, because it would echo.
 
 No browser? `npm run demo` makes one real 60-second call and checks every balance.
 
@@ -28,26 +30,28 @@ No browser? `npm run demo` makes one real 60-second call and checks every balanc
 | What | Link |
 |---|---|
 | Contract | [CA6SLSO3...LMFYUE](https://stellar.expert/explorer/testnet/contract/CA6SLSO3735NENNXSETYI3FTFPTW7ZOLB5TIA2F4HTVZSEJPSRLMFYUE) |
-| `start_call`: $9.00 deposit locked | [1d012f5c...](https://stellar.expert/explorer/testnet/tx/1d012f5c6cc958083d673c903acdeb7240aca7a7e44aa0dacd642d7feeaa63c9) |
-| `end_call`: 70 seconds, $2.10 to David, $6.90 back | [10578626...](https://stellar.expert/explorer/testnet/tx/105786265162e60dfb1d88b0c991e968ee1f41e0d40982120c9485f088f54e1a) |
-| AI bot pays $0.10 over x402 to page David | [57aaee2c...](https://stellar.expert/explorer/testnet/tx/57aaee2cfbaa1df02c036128abc9816f84ae3244ca901ac5f356ebcc0c92bf1f) |
+| `start_call`: $15.00 deposit locked | [fd9e2135...](https://stellar.expert/explorer/testnet/tx/fd9e2135176bfd05351994d212af0506bdc4e83632f7c7c52f402ff3af7bf0bf) |
+| `end_call`: 95 seconds, $2.85 to David, $12.15 back | [1f8e04b8...](https://stellar.expert/explorer/testnet/tx/1f8e04b8a194ec608cffccd81ae50e9b6f04a4b5ede1a49a7f28e8b47586b489) |
+| AI bot pays $0.10 over x402 to page David | [920f5c5b...](https://stellar.expert/explorer/testnet/tx/920f5c5b0ad65ba5b018b9700a9a0ec1b1de397767456d3bc1595ddd4b3c996b) |
 
 ## Live or mocked
 
 | Live | Mocked |
 |---|---|
-| Per-second escrow, timed by the ledger clock | The customer, the ticket and its chat |
+| Per-second escrow, timed by the ledger clock | The customer and the ticket. Clearing the hold only updates this app |
 | Payout and refund in one transaction | Matching: every call goes to David |
-| Daily cap, rate limit and vetted list, enforced by the contract | The bot's reply and confidence score are scripted, with no AI model behind them |
-| Browser-to-browser audio (WebRTC) | Logins: any window can act as Maya or David |
+| Daily cap, rate limit and vetted list, enforced by the contract | The support bot's words are scripted, with no AI model behind them |
+| Browser-to-browser audio (WebRTC) | Logins: any window can act as the customer or David |
 | The bot's x402 payment, settled by the public x402.org facilitator | |
 
-Maya, David and Tomás are a scenario, not real customers.
+Chat and photos are live too, but kept in memory only and gone after the call is closed.
+
+Amara and David are a scenario with AI-generated portraits, not real people.
 
 ## How it works
 
-1. **Once:** the treasury approves the contract on the USDC token, and gives Maya a daily cap.
-2. **Accept:** Maya's key signs this one call. A relayer pays the network fee. The contract checks her cap and pulls the deposit from the treasury.
+1. **Once:** the treasury approves the contract on the USDC token, and gives the support desk a daily cap.
+2. **Accept:** The support desk's key signs this one call. A relayer pays the network fee. The contract checks the cap and pulls the deposit from the treasury.
 3. **Hang up:** the contract works out `max(minimum fee, seconds x rate)`, pays David and refunds the treasury.
 4. **If both browsers crash:** once the time limit passes, anyone can settle the call. Money can only go to David and the treasury.
 

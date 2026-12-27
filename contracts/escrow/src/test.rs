@@ -19,21 +19,21 @@ struct Setup {
     client: HumanOnCallContractClient<'static>,
     token: TokenClient<'static>,
     treasury: Address,
-    maya: Address,
+    agent: Address,
     david: Address,
 }
 
 impl Setup {
     fn call(&self) -> u64 {
         self.client
-            .start_call(&self.maya, &self.david, &RATE, &MIN_FEE, &MAX_SECS)
+            .start_call(&self.agent, &self.david, &RATE, &MIN_FEE, &MAX_SECS)
     }
     fn wait(&self, secs: u64) {
         let now = self.env.ledger().timestamp();
         self.env.ledger().set_timestamp(now + secs);
     }
     fn spent(&self) -> i128 {
-        self.client.get_agent(&self.maya).spent
+        self.client.get_agent(&self.agent).spent
     }
     /// No money may be left in the contract, created, or lost.
     fn assert_empty_and_balanced(&self) {
@@ -50,7 +50,7 @@ fn setup() -> Setup {
     env.mock_all_auths();
     env.ledger().set_timestamp(START);
     let treasury = Address::generate(&env);
-    let maya = Address::generate(&env);
+    let agent = Address::generate(&env);
     let david = Address::generate(&env);
     let issuer = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(issuer).address();
@@ -60,7 +60,7 @@ fn setup() -> Setup {
     let id = env.register(HumanOnCallContract, ());
     let client = HumanOnCallContractClient::new(&env, &id);
     client.init(&treasury, &sac);
-    client.set_agent_limit(&maya, &(20 * USDC), &(RATE * 2));
+    client.set_agent_limit(&agent, &(20 * USDC), &(RATE * 2));
     client.set_expert(&david, &true);
     token.approve(&treasury, &id, &FUNDS, &(env.ledger().sequence() + 10_000));
     Setup {
@@ -68,7 +68,7 @@ fn setup() -> Setup {
         client,
         token,
         treasury,
-        maya,
+        agent,
         david,
     }
 }
@@ -81,7 +81,7 @@ fn ninety_second_call_pays_exact_time_and_refunds_rest() {
     assert_eq!(s.spent(), DEPOSIT);
 
     s.wait(90);
-    let (payout, refund) = s.client.end_call(&s.maya, &id);
+    let (payout, refund) = s.client.end_call(&s.agent, &id);
 
     assert_eq!(payout, 90 * RATE); // $2.70
     assert_eq!(refund, DEPOSIT - payout);
@@ -110,9 +110,9 @@ fn minimum_fee_above_time_cost_becomes_the_deposit() {
     let s = setup();
     let id = s
         .client
-        .start_call(&s.maya, &s.david, &RATE, &MIN_FEE, &10);
+        .start_call(&s.agent, &s.david, &RATE, &MIN_FEE, &10);
     assert_eq!(s.client.get_call(&id).max_deposit, MIN_FEE);
-    assert_eq!(s.client.end_call(&s.maya, &id), (MIN_FEE, 0));
+    assert_eq!(s.client.end_call(&s.agent, &id), (MIN_FEE, 0));
     s.assert_empty_and_balanced();
 }
 
@@ -121,7 +121,7 @@ fn late_hangup_never_costs_more_than_the_deposit() {
     let s = setup();
     let id = s.call();
     s.wait(MAX_SECS * 10);
-    assert_eq!(s.client.end_call(&s.maya, &id), (DEPOSIT, 0));
+    assert_eq!(s.client.end_call(&s.agent, &id), (DEPOSIT, 0));
     assert_eq!(s.client.get_call(&id).elapsed_secs, MAX_SECS);
     s.assert_empty_and_balanced();
 }
@@ -146,7 +146,7 @@ fn a_call_cannot_be_settled_twice() {
     let s = setup();
     let id = s.call();
     s.wait(60);
-    s.client.end_call(&s.maya, &id);
+    s.client.end_call(&s.agent, &id);
     assert_eq!(
         s.client.try_end_call(&s.david, &id),
         Err(Ok(Error::CallNotActive))
@@ -169,7 +169,7 @@ fn only_the_two_people_on_the_call_can_end_it() {
         Err(Ok(Error::NotCallParty))
     );
     assert_eq!(
-        s.client.try_end_call(&s.maya, &99),
+        s.client.try_end_call(&s.agent, &99),
         Err(Ok(Error::CallNotFound))
     );
 }
@@ -181,19 +181,19 @@ fn daily_cap_blocks_the_call_and_counts_open_deposits() {
     s.call(); // $18 of $20 now reserved
     let blocked = s
         .client
-        .try_start_call(&s.maya, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
+        .try_start_call(&s.agent, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
     assert_eq!(blocked, Err(Ok(Error::DailyCapExceeded)));
 
     // Ending a call frees the unused part of its reservation.
     s.wait(60);
-    s.client.end_call(&s.maya, &first);
+    s.client.end_call(&s.agent, &first);
     s.call();
 }
 
 #[test]
 fn a_call_that_exactly_fills_the_cap_is_allowed() {
     let s = setup();
-    s.client.set_agent_limit(&s.maya, &DEPOSIT, &RATE);
+    s.client.set_agent_limit(&s.agent, &DEPOSIT, &RATE);
     s.call();
     assert_eq!(s.spent(), DEPOSIT);
 }
@@ -205,7 +205,7 @@ fn cap_resets_on_a_new_day_and_old_refunds_do_not_leak_in() {
     let id = s.call();
     s.wait(60); // now 30 seconds into the next day
     assert_eq!(s.spent(), 0);
-    s.client.end_call(&s.maya, &id);
+    s.client.end_call(&s.agent, &id);
     assert_eq!(s.spent(), 0); // not negative
     s.assert_empty_and_balanced();
 }
@@ -215,8 +215,8 @@ fn raising_a_limit_keeps_what_was_spent_today() {
     let s = setup();
     let id = s.call();
     s.wait(100);
-    s.client.end_call(&s.maya, &id);
-    s.client.set_agent_limit(&s.maya, &(50 * USDC), &RATE);
+    s.client.end_call(&s.agent, &id);
+    s.client.set_agent_limit(&s.agent, &(50 * USDC), &RATE);
     assert_eq!(s.spent(), 100 * RATE);
 }
 
@@ -224,10 +224,10 @@ fn raising_a_limit_keeps_what_was_spent_today() {
 fn a_revoked_agent_cannot_start_but_open_calls_still_settle() {
     let s = setup();
     let id = s.call();
-    s.client.set_agent_limit(&s.maya, &0, &RATE);
+    s.client.set_agent_limit(&s.agent, &0, &RATE);
     let blocked = s
         .client
-        .try_start_call(&s.maya, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
+        .try_start_call(&s.agent, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
     assert_eq!(blocked, Err(Ok(Error::DailyCapExceeded)));
     s.wait(60);
     s.client.end_call(&s.david, &id);
@@ -243,7 +243,7 @@ fn rate_agent_and_expert_are_checked() {
             .try_start_call(agent, expert, &rate, &MIN_FEE, &MAX_SECS)
     };
     assert_eq!(
-        start(&s.maya, &s.david, RATE * 2 + 1),
+        start(&s.agent, &s.david, RATE * 2 + 1),
         Err(Ok(Error::RateTooHigh))
     );
     assert_eq!(
@@ -251,12 +251,12 @@ fn rate_agent_and_expert_are_checked() {
         Err(Ok(Error::AgentNotAllowed))
     );
     assert_eq!(
-        start(&s.maya, &stranger, RATE),
+        start(&s.agent, &stranger, RATE),
         Err(Ok(Error::ExpertNotVetted))
     );
     s.client.set_expert(&s.david, &false);
     assert_eq!(
-        start(&s.maya, &s.david, RATE),
+        start(&s.agent, &s.david, RATE),
         Err(Ok(Error::ExpertNotVetted))
     );
 }
@@ -266,7 +266,7 @@ fn bad_input_is_rejected() {
     let s = setup();
     let start = |rate: i128, min: i128, secs: u64| {
         s.client
-            .try_start_call(&s.maya, &s.david, &rate, &min, &secs)
+            .try_start_call(&s.agent, &s.david, &rate, &min, &secs)
     };
     let bad = Err(Ok(Error::InvalidInput));
     assert_eq!(start(0, MIN_FEE, MAX_SECS), bad);
@@ -275,11 +275,11 @@ fn bad_input_is_rejected() {
     assert_eq!(start(RATE, MIN_FEE, 0), bad);
     assert_eq!(start(RATE, MIN_FEE, MAX_CALL_SECS + 1), bad);
     assert_eq!(
-        s.client.try_set_agent_limit(&s.maya, &-1, &RATE),
+        s.client.try_set_agent_limit(&s.agent, &-1, &RATE),
         Err(Ok(Error::InvalidInput))
     );
     assert_eq!(
-        s.client.try_init(&s.maya, &s.token.address),
+        s.client.try_init(&s.agent, &s.token.address),
         Err(Ok(Error::AlreadyInitialized))
     );
 }
@@ -290,7 +290,7 @@ fn a_failed_deposit_changes_nothing() {
     s.token.approve(&s.treasury, &s.client.address, &0, &0);
     let r = s
         .client
-        .try_start_call(&s.maya, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
+        .try_start_call(&s.agent, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
     assert!(r.is_err());
     assert_eq!(s.spent(), 0);
     assert_eq!(s.token.balance(&s.treasury), FUNDS);
@@ -301,7 +301,7 @@ fn dispute_is_recorded_once_and_emits_an_event() {
     let s = setup();
     let id = s.call();
     s.wait(60);
-    s.client.end_call(&s.maya, &id);
+    s.client.end_call(&s.agent, &id);
     s.client.flag_dispute(&id);
     assert_eq!(s.env.events().all().events().len(), 1);
     assert!(s.client.get_call(&id).disputed);
@@ -322,26 +322,26 @@ fn every_privileged_action_needs_the_right_signature() {
         assert_eq!(auths.len(), 1);
         assert_eq!(&auths[0].0, who);
     };
-    s.client.set_agent_limit(&s.maya, &(20 * USDC), &RATE);
+    s.client.set_agent_limit(&s.agent, &(20 * USDC), &RATE);
     signer(&s.treasury);
     s.client.set_expert(&s.david, &true);
     signer(&s.treasury);
     s.client
-        .start_call(&s.maya, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
-    signer(&s.maya);
+        .start_call(&s.agent, &s.david, &RATE, &MIN_FEE, &MAX_SECS);
+    signer(&s.agent);
     s.client.flag_dispute(&id);
-    signer(&s.maya);
+    signer(&s.agent);
 
     // With no signatures at all, everything is refused.
     s.env.set_auths(&[]);
     assert!(s
         .client
-        .try_set_agent_limit(&s.maya, &(99 * USDC), &RATE)
+        .try_set_agent_limit(&s.agent, &(99 * USDC), &RATE)
         .is_err());
-    assert!(s.client.try_set_expert(&s.maya, &true).is_err());
+    assert!(s.client.try_set_expert(&s.agent, &true).is_err());
     assert!(s
         .client
-        .try_start_call(&s.maya, &s.david, &RATE, &MIN_FEE, &MAX_SECS)
+        .try_start_call(&s.agent, &s.david, &RATE, &MIN_FEE, &MAX_SECS)
         .is_err());
-    assert!(s.client.try_end_call(&s.maya, &id).is_err());
+    assert!(s.client.try_end_call(&s.agent, &id).is_err());
 }

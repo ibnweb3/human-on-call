@@ -17,17 +17,17 @@ const app = escrow(await setup((m) => say(`- ${m}`)));
 const before = await balances(app);
 
 say('\nA call the daily cap cannot cover is refused by the contract:');
-await app.checkStart('maya', { ...TERMS, maxSecs: 3600 }).then(
+await app.checkStart('support', { ...TERMS, maxSecs: 3600 }).then(
   () => { throw new Error('The contract should have refused this call.'); },
   (e) => { if (e.code !== 7) throw e; say(`  "${e.message}"`); },
 );
 
-const start = await app.startCall('maya', TERMS);
+const start = await app.startCall('support', TERMS);
 say(`\nCall ${start.result} is live. Deposit locked:\n  ${explorer.tx(start.hash)}`);
 say(`Talking for ${TALK_SECS} seconds...`);
 await new Promise((r) => setTimeout(r, TALK_SECS * 1000));
 
-const end = await app.endCall('maya', start.result);
+const end = await app.endCall('support', start.result);
 const r = receiptFrom(await app.getCall(start.result));
 say(`\nSettled in one transaction:\n  ${explorer.tx(end.hash)}`);
 say(`  ${r.seconds} seconds by the ledger clock`);

@@ -17,7 +17,9 @@ Do not run `npm run demo` while the app is in a call. They share one relayer acc
 - `server/stellar.js`: reads, auth-entry signing and sending. The relayer pays fees.
 - `server/x402-escalation.js`: the paid endpoint and the demo bot.
 - `server/setup.js`: creates accounts, USDC and the contract. Safe to run twice.
-- `web/js/`: `app.js` draws the screens, `webrtc.js` is the audio, `stellar-client.js` talks to the server.
+- `web/js/`: `app.js` draws the screens, `webrtc.js` is the audio, `photo.js` shrinks photos, `stellar-client.js` talks to the server.
+
+Views: `/` shows both sides, `/#customer`, `/#expert` and `/#company` show one.
 
 ## Rebuild the contract
 

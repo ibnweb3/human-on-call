@@ -3,7 +3,7 @@
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 export const usd = (n) => money.format(n);
-export const clock = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
+export const clock = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
 export const txLink = (hash) => `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(hash)}`;
 
 /** Same rule as the contract: the time used, but at least the minimum and at most the deposit. */

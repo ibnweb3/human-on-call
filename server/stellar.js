@@ -165,7 +165,7 @@ export const usdcBalance = async (address) =>
 export function escrow(env) {
   const contractId = env.CONTRACT_ID;
   const keys = Object.fromEntries(
-    ['TREASURY', 'MAYA', 'BOT', 'DAVID', 'RELAYER'].map((n) => [n.toLowerCase(), Keypair.fromSecret(env[`${n}_SECRET`])]),
+    ['TREASURY', 'SUPPORT', 'BOT', 'DAVID', 'RELAYER'].map((n) => [n.toLowerCase(), Keypair.fromSecret(env[`${n}_SECRET`])]),
   );
   const address = Object.fromEntries(Object.entries(keys).map(([n, k]) => [n, k.publicKey()]));
   const run = (signer, method, ...args) =>

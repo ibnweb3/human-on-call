@@ -1,25 +1,28 @@
-// One support desk, one live call at a time. Owns the call's state and decides who
+// One customer ticket, one live call at a time. Owns the call's state and decides who
 // may do what. Chain access and the clock are passed in, so it can be tested offline.
 
-export const TERMS = { ratePerSec: 0.03, minFee: 1.5, maxSecs: 300 };
+// $0.03 a second for up to 500 seconds, so the most a call can cost is $15.
+export const TERMS = { ratePerSec: 0.03, minFee: 1.5, maxSecs: 500 };
 
 export const TICKET = {
   id: 'TX-8841',
-  title: '$5,000 cross-border transfer stuck',
-  hold: 'Compliance hold',
-  customer: 'Tomás Rivera',
-  route: 'US to Colombia',
+  customer: 'Amara Okafor',
+  transfer: '$5,000 USD \u2192 NGN transfer',
+  opening: 'My $5,000 transfer is stuck. My supplier needs payment today.',
   facts: [
-    'The $5,000 transfer has been on hold for 26 hours. The customer is on the line.',
-    'The sender\u2019s bank name has one middle name. The ID on file has two.',
-    'No sanctions match. Maya can\u2019t tell if a name mismatch needs a new ID or a note.',
+    'The $5,000 transfer has been on hold for 26 hours.',
+    'The sender\u2019s name is close to a name on a watch list. Date of birth and country don\u2019t match.',
+    'A second ID would confirm it\u2019s not the same person.',
   ],
 };
 
 const IDLE = {
   phase: 'idle', source: null, callId: null, deposit: 0, startTx: null, endTx: null, receipt: null,
-  ruling: null, disputed: false, disputeTx: null, summon: null, error: null,
+  messages: [], cleared: false, disputed: false, disputeTx: null, summon: null, error: null,
 };
+const MAX_MESSAGES = 100;
+const MAX_PHOTO_CHARS = 400_000; // about 300 KB
+const PHOTO = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 
 export class CallDesk {
   /**
@@ -52,7 +55,8 @@ export class CallDesk {
   /** Hold the desk for a new request. Fails with the contract's reason if the cap would block it. */
   async reserve(source) {
     this.#need('idle', 'settled');
-    this.call = { ...IDLE, phase: 'checking', source };
+    const opening = { from: 'customer', text: TICKET.opening, at: Date.now() };
+    this.call = { ...IDLE, phase: 'checking', source, messages: [opening] };
     try {
       await this.chain.checkStart(source, TERMS);
     } catch (e) {
@@ -96,10 +100,13 @@ export class CallDesk {
     }
   }
 
-  /** Hang up. `role` is who clicked: the agent side or David. Their key signs the settlement. */
+  /**
+   * Hang up. David's key signs if he ends the call. If the customer does, whoever is paying
+   * (the support desk or its bot) signs for them: customers have no key.
+   */
   async end(role) {
     this.#need('active');
-    const caller = role === 'david' ? 'david' : this.call.source;
+    const caller = role === 'expert' ? 'david' : this.call.source;
     await this.#settle(() => this.chain.endCall(caller, this.call.callId));
   }
 
@@ -123,14 +130,28 @@ export class CallDesk {
     }
   }
 
-  /** David's written answer, for calls where the other side is a bot with no ears. */
-  async answerBot(text) {
+  /** A chat line or a photo. Kept in memory only, and gone once the desk is reset. */
+  say(from, { text, photo }) {
     this.#need('active');
-    if (this.call.source !== 'bot') throw new Error('Written answers are only for bot calls.');
-    const ruling = String(text ?? '').trim().slice(0, 500);
-    if (!ruling) throw new Error('Write an answer for the bot first.');
-    this.#set('BOT_ANSWERED', { ruling });
-    await this.end('bot');
+    if (!['customer', 'expert'].includes(from)) throw new Error('Unknown sender.');
+    const message = { from, at: Date.now() };
+    if (photo !== undefined) {
+      if (typeof photo !== 'string' || photo.length > MAX_PHOTO_CHARS || !PHOTO.test(photo)) {
+        throw new Error('That photo could not be sent. Try a smaller one.');
+      }
+      message.photo = photo;
+    } else {
+      message.text = String(text ?? '').trim().slice(0, 500);
+      if (!message.text) throw new Error('Write a message first.');
+    }
+    this.#set('MESSAGE', { messages: [...this.call.messages, message].slice(-MAX_MESSAGES) });
+  }
+
+  /** David clears the hold. The compliance system is mocked: this only updates the ticket. */
+  approve() {
+    this.#need('active');
+    if (this.call.cleared) throw new Error('The hold is already cleared.');
+    this.#set('HOLD_CLEARED', { cleared: true });
   }
 
   async dispute() {
@@ -140,8 +161,8 @@ export class CallDesk {
     this.call.disputed = true;
     try {
       const { hash } = await this.chain.flagDispute(source, callId);
+      this.save({ callId, disputed: true, disputeTx: hash }); // even if the call was closed meanwhile
       if (this.call.callId !== callId) return;
-      this.save({ callId, disputed: true, disputeTx: hash });
       this.#set('CALL_DISPUTED', { disputeTx: hash });
     } catch (e) {
       if (this.call.callId === callId) this.#set('DISPUTE_FAILED', { disputed: false, error: e.message });

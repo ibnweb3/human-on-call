@@ -1,301 +1,381 @@
-// Draws the three screens from the server's call state and wires up the buttons.
+// Draws the customer, expert and company views from the server's call state.
 import { clock, connect, costSoFar, txLink, usd } from './stellar-client.js';
-import { WhisperEnd } from './webrtc.js';
+import { CallAudio } from './webrtc.js';
+import { sampleId, shrink } from './photo.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const VIEWS = ['maya', 'david', 'treasury'];
-const TITLES = { maya: 'Maya’s desk', david: 'David’s console', treasury: 'Treasury' };
+const $$ = (sel) => document.querySelectorAll(sel);
+const VIEWS = ['customer', 'expert', 'company'];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 let state = null;
 let treasury = null;
 let config = null;
 let receivedAt = 0;
 let busy = null; // action waiting on the server
-let audio = { status: 'off', hasMic: true };
-const ends = { maya: null, david: null }; // audio ends held by this window
+let expertTab = 'live';
+let pager = 'support'; // who calls David: the support desk, or the AI bot over x402
+const ends = { customer: null, expert: null }; // audio ends held by this window
+const audio = { customer: { status: 'off' }, expert: { status: 'off' } };
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// First lines to start the demo conversation. They sit in the message box and can be changed.
+const DRAFTS = {
+  expert: 'Hi Amara! I’m David from compliance. I see the name match hold. If you have your secondary ID, I can verify and clear this in 30 seconds.',
+  customer: 'Yes, uploading it right now.',
+};
+const drafts = { expert: '', customer: '' };
+
 const elapsedNow = () => Math.min(state.elapsed + (performance.now() - receivedAt) / 1000, state.terms.maxSecs);
+const inCall = () => ['active', 'settling'].includes(state.phase);
+const firstName = () => state.ticket.customer.split(' ')[0];
 
 // ---------- Shared pieces ----------
 
-const button = (action, label, kind = 'plain', extra = '') =>
-  `<button class="btn ${kind}" data-action="${action}" ${busy ? 'disabled' : ''} ${extra}>${busy === action ? 'One moment…' : label}</button>`;
+const ICONS = {
+  chat: '<path d="M12 4a8 8 0 0 0-6.900 12L4 20l4.100-1.100A8 8 0 1 0 12 4z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
+  micOff: '<path d="M15 10V6a3 3 0 0 0-5.700-1.300M9 9v2.500a3 3 0 0 0 4.500 2.600M5.500 11.500a6.500 6.500 0 0 0 10.300 5.200M18.500 11.500a6 6 0 0 1-.5 2.300M12 18v3M4 4l16 16"/>',
+  sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  soundOff: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  hangup: '<path d="M3.500 14.500c4.700-5 12.300-5 17 0l-2.300 2.300-3.200-1.600v-2.400a10 10 0 0 0-6 0v2.400l-3.200 1.600z" fill="currentColor"/>',
+  check: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M8 12.300l2.700 2.700L16 9.500" stroke="#fff"/>',
+  bot: '<rect x="5" y="8" width="14" height="10" rx="3"/><path d="M12 8V4.500M9.500 12.500v1M14.500 12.500v1"/>',
+};
+const icon = (name, size = 16) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
-const waiting = (title, text) => `
-  <div class="wait"><span class="spin" aria-hidden="true"></span><div><h2>${title}</h2><p class="muted small">${text}</p></div></div>`;
+const FACES = {
+  customer: () => ({ small: 'img/amara.jpg', large: 'img/amara.jpg', name: state.ticket.customer }),
+  expert: () => ({ small: 'img/david.jpg', large: 'img/david-large.jpg', name: 'David' }),
+};
+const face = (who, size) => {
+  const f = FACES[who]();
+  return `<img class="face" src="${size > 40 ? f.large : f.small}" width="${size}" height="${size}" alt="${esc(f.name)}">`;
+};
 
-const errorLine = () => (state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : '');
+const button = (action, label, kind = '', attrs = '') =>
+  `<button type="button" class="btn ${kind}" data-action="${action}" ${busy ? 'disabled' : ''} ${attrs}>${busy === action ? 'One moment…' : label}</button>`;
 
-const splitBar = () => `
-  <div>
-    <div class="split" aria-hidden="true"><i data-live="bar"></i></div>
-    <p class="split-key num"><span data-live="paid"></span><span data-live="back"></span></p>
-  </div>`;
+const wave = (role) => `<span class="wave" data-wave="${role}" aria-hidden="true">${'<i></i>'.repeat(20)}</span>`;
+const stamp = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const out = (hash, label) => `<a href="${txLink(hash)}" target="_blank" rel="noopener">${label}</a>`;
 
-const receiptLinks = () => `
-  <p class="links">
-    <a href="${txLink(state.endTx)}" target="_blank" rel="noopener">Settlement on Stellar Expert</a>
-    <a href="${txLink(state.startTx)}" target="_blank" rel="noopener">Deposit</a>
-    ${state.disputeTx ? `<a href="${txLink(state.disputeTx)}" target="_blank" rel="noopener">Review flag</a>` : ''}
-  </p>`;
-
-function audioLine() {
-  if (state.source === 'bot') return '';
-  const both = ends.maya && ends.david;
-  const text = {
-    off: 'The audio is in the window that took this call.',
-    connecting: 'Connecting private audio…',
-    connected: !audio.hasMic
-      ? 'Connected, listen only. Allow the microphone in your browser to speak.'
-      : both
-        ? 'Private audio connected. Both ends are in this window, so sound is muted to stop echo.'
-        : 'Private audio connected. The customer can’t hear this.',
-    failed: 'The audio could not connect. The call is still billing: hang up if you can’t hear each other.',
-  }[audio.status];
-  return `<div class="audio"><span class="level" aria-hidden="true">${'<i></i>'.repeat(5)}</span><span>${text}</span></div>`;
+function chat(viewer) {
+  const names = { customer: `${firstName()} (${viewer === 'customer' ? 'You' : 'Customer'})`, expert: `David (${viewer === 'expert' ? 'You' : 'Expert'})` };
+  const lines = state.messages.map((m) => `
+    <li>${face(m.from, 28)}<div>
+      <div class="top"><b>${esc(names[m.from])}</b><time>${stamp(m.at)}</time></div>
+      ${m.photo ? `<img class="photo" src="${esc(m.photo)}" alt="Photo sent by ${esc(firstName())}">` : `<p>${esc(m.text)}</p>`}
+    </div></li>`);
+  if (state.cleared) lines.push('<li class="event">David cleared the hold.</li>');
+  return `<ul class="chat" data-chat="${viewer}" tabindex="0" aria-label="Messages">${lines.join('')}</ul>`;
 }
 
-const liveCall = (heading, role, extra = '') => `
-  <div class="panel call stack">
-    <h2>${heading}</h2>
-    <div class="clock num"><span class="time" data-live="time"></span><span class="cost" data-live="cost"></span></div>
-    ${splitBar()}
-    ${audioLine()}
-    ${errorLine()}
-    ${extra}
-    ${state.phase === 'settling'
-      ? waiting('Settling on Stellar', 'Paying David and returning the rest in one transaction.')
-      : role === 'david' && state.source === 'bot'
-        ? button('end', 'End without answering', 'plain wide', 'data-role="david"')
-        : button('end', 'End call and settle', 'stop wide', `data-role="${role}"`)}
-  </div>`;
+const composer = (role) => `
+  <form class="composer" data-composer="${role}">
+    <label class="sr" for="say-${role}">Message</label>
+    <input id="say-${role}" maxlength="500" autocomplete="off" placeholder="Write a message" value="${esc(drafts[role])}">
+    <button class="btn" ${state.phase === 'active' ? '' : 'disabled'}>Send</button>
+  </form>`;
 
-// ---------- Maya's desk ----------
-
-function chat() {
-  const bot = state.source === 'bot';
-  const lines = [
-    ['customer', esc(state.ticket.customer), 'My $5,000 has been stuck since yesterday. My sister needs it for her surgery deposit. What is going on?'],
-  ];
-  if (bot) {
-    lines.push(['bot', 'Support bot', 'I can see it’s on a compliance hold because of a name mismatch. I’m not certain how to clear it, so I’m asking a specialist.']);
-    if (state.ruling) lines.push(['bot', 'Support bot, with David’s answer', esc(state.ruling)]);
-  } else {
-    lines.push(['maya', 'Maya', state.phase === 'settled'
-      ? 'Thanks for staying on the line. I have the answer from our compliance specialist now.'
-      : 'I’m so sorry, Tomás. Stay on the line with me, I’m checking the hold now.']);
-  }
-  return `<ul class="chat">${lines.map(([who, name, text]) => `<li class="from-${who}"><b>${name}</b>${text}</li>`).join('')}</ul>`;
+function audioNote(role) {
+  const { status, hasMic } = audio[role];
+  if (status === 'off') return 'Sound is in the window that took this call';
+  if (status === 'connecting') return 'Connecting sound…';
+  if (status === 'failed') return 'Sound could not connect. You can still write';
+  if (!hasMic) return 'Allow your microphone to speak';
+  return '';
 }
 
-function mayaSide() {
-  const { terms } = state;
-  const deposit = usd(terms.ratePerSec * terms.maxSecs);
-  const byBot = state.source === 'bot';
-  switch (state.phase) {
-    case 'ringing': return `
-      <div class="panel stack">
-        ${waiting('Calling David', 'He’s reading the case. Nothing is billed until he accepts.')}
-        ${byBot ? `<p class="small">The bot paid a ${usd(state.summon.fee)} paging fee with x402.
-          <a href="${txLink(state.summon.tx)}" target="_blank" rel="noopener">See the payment</a></p>` : ''}
-        <div class="row">${button('goDavid', 'Answer as David', 'main')}${button('cancel', 'Cancel')}</div>
+// ---------- Customer: the phone ----------
+
+const phoneHead = (line) => `<header class="app-head"><h1>Human on Call</h1><p>${line}</p></header>`;
+
+function drawCustomer() {
+  const { phase } = state;
+  if (phase === 'ringing' || phase === 'connecting') {
+    return `${phoneHead(phase === 'ringing' ? 'Calling a compliance expert' : 'David is joining')}
+      <div class="live">
+        <span class="online calling">${face('expert', 60)}</span>
+        <p style="margin-top:12px">David S.<span class="sep">•</span><span class="muted">Senior Specialist</span></p>
+        <p class="small muted" style="margin-top:4px">${phase === 'ringing' ? 'He’s reading your case now' : 'Connecting your call…'}</p>
+      </div>
+      ${chat('customer')}
+      <div class="actions">
+        ${phase === 'ringing' ? button('cancel', 'Cancel', 'full') : '<p class="note">This takes a few seconds.</p>'}
       </div>`;
-    case 'connecting': return `<div class="panel">${waiting('David accepted', `Locking a ${deposit} deposit on Stellar. This takes a few seconds.`)}</div>`;
-    case 'active':
-    case 'settling':
-      return liveCall(byBot ? 'David is answering the bot' : 'David is in your ear', byBot ? 'bot' : 'maya',
-        byBot && state.phase === 'active' ? `<div class="row">${button('goDavid', 'Write the answer as David', 'main wide')}</div>` : '');
-    case 'settled': return `
-      <div class="panel stack">
-        <h2>Call settled</h2>
+  }
+  if (inCall()) {
+    const end = ends.customer;
+    const note = audioNote('customer');
+    return `${phoneHead('Live with Compliance Expert')}
+      <div class="live">
+        <span class="online">${face('expert', 60)}</span>
+        <p style="margin:9px 0 6px">David S.<span class="sep">•</span><span class="muted">Senior Specialist</span></p>
+        <div class="faces">${wave('customer')}<span class="clock num" data-live="time"></span>${wave('customer')}</div>
+        <p class="badge" style="margin-top:9px"><span class="good" style="display:flex">${icon('check', 13)}</span>Covered by support<span>•</span>${note || 'Active voice call'}</p>
+      </div>
+      ${chat('customer')}
+      ${composer('customer')}
+      <div class="actions">
+        ${button('mute', `${icon(end?.micOn === false ? 'micOff' : 'mic')}${end?.micOn === false ? 'Unmute' : 'Mute'}`, '', `data-role="customer" aria-pressed="${end?.micOn === false}" ${end ? '' : 'disabled'}`)}
+        ${button('sound', `${icon(end?.soundOn === false ? 'soundOff' : 'sound')}${end?.soundOn === false ? 'Sound off' : 'Speaker'}`, '', `data-role="customer" aria-pressed="${end?.soundOn === false}" ${end ? '' : 'disabled'}`)}
+        ${button('photo', `${icon('plus')}Send ID / Photo`, '', phase === 'active' ? '' : 'disabled')}
+        ${phase === 'settling' ? '<button class="btn stop" disabled>Ending…</button>' : button('end', `${icon('hangup')}End Call`, 'stop', 'data-role="customer"')}
+        <p class="note">Voice goes directly to David<span class="sep">•</span>Powered by Stellar</p>
+      </div>`;
+  }
+  if (phase === 'settled') {
+    return `${phoneHead('Call ended')}
+      <div class="live stack">
+        <span class="online">${face('expert', 60)}</span>
+        <h2 style="font-size:17px;font-weight:600">${state.cleared ? 'Your transfer is on its way' : 'Your transfer is still on hold'}</h2>
+        <p class="muted small">${state.cleared ? 'David cleared the hold.' : 'David didn’t clear the hold on this call.'}</p>
+      </div>
+      <div class="chat">
         <dl class="rows num">
-          <div><dt>Time on the call</dt><dd>${state.receipt.seconds} seconds</dd></div>
-          <div><dt>Paid to David</dt><dd>${usd(state.receipt.paid)} USDC</dd></div>
-          <div><dt>Returned to treasury</dt><dd>${usd(state.receipt.refund)} USDC</dd></div>
-          ${state.summon ? `<div><dt>Paging fee (x402)</dt><dd>${usd(state.summon.fee)} USDC</dd></div>` : ''}
+          <div><dt>Time with David</dt><dd>${clock(state.receipt.seconds)}</dd></div>
+          <div><dt>You paid</dt><dd>$0.00, covered by support</dd></div>
         </dl>
-        ${receiptLinks()}
-        ${errorLine()}
-        <div class="row">
-          ${button('reset', 'Back to the ticket', 'main')}
-          ${state.disputeTx ? '<p class="muted small">Flagged for quality review.</p>'
-            : state.disputed ? '<p class="muted small">Flagging…</p>' : button('dispute', 'Flag for review')}
-        </div>
-      </div>`;
-    default: return `
-      <div class="panel stack">
-        <h2>Need a second opinion?</h2>
-        <p class="muted">A vetted compliance specialist joins in your headset. The customer stays with you.</p>
-        ${errorLine()}
-        ${button('escalate', 'Escalate to compliance specialist', 'main wide')}
-        <p class="terms num">$${terms.ratePerSec}/sec, ${usd(terms.minFee)} minimum, covered by the company cap</p>
       </div>
-      <div class="panel stack">
-        <h2>What if a bot had this ticket?</h2>
-        <p class="muted small">It pays ${usd(config.summonFee)} over x402 to page David, then uses its own daily cap for the call.</p>
-        ${button('askBot', 'Simulate AI bot escalation', 'plain wide')}
+      <div class="actions">
+        ${button('reset', 'Done', 'main full')}
+        ${state.disputed ? `<p class="note">${state.disputeTx ? 'Thanks. Support will review this call.' : 'Sending your report…'}</p>` : button('dispute', 'Report a problem', 'full')}
       </div>`;
   }
-}
-
-const drawMaya = () => `
-  <h1>${esc(state.ticket.title)}</h1>
-  <p class="lead">${state.source === 'bot'
-    ? 'A support bot has this ticket. It isn’t sure enough to answer, so it is paying for a person.'
-    : 'Maya handles first-line support. She has the customer on the phone and a hold she isn’t trained to clear.'}</p>
-  <div class="cols">
-    <div class="panel">
-      <p class="ticket-head"><span>${esc(state.ticket.id)}</span><span class="hold">${esc(state.ticket.hold)}</span><span>${esc(state.ticket.customer)}, ${esc(state.ticket.route)}</span></p>
-      ${chat()}
+  const bot = pager === 'bot';
+  return `${phoneHead('Support for your transfer')}
+    <div class="live stack">
+      <p class="big">$5,000</p>
+      <p>USD → NGN<span class="sep">•</span><span class="muted">On hold</span></p>
     </div>
-    <div class="side">${mayaSide()}</div>
-  </div>`;
-
-// ---------- David's console ----------
-
-const contextCard = () => `
-  <div class="panel stack">
-    <h2>${esc(state.ticket.title)}</h2>
-    <p class="ticket-head"><span>${esc(state.ticket.id)}</span><span class="hold">${esc(state.ticket.hold)}</span><span>${esc(state.ticket.route)}</span></p>
-    <ul class="facts">${state.ticket.facts.map((f) => `<li>${esc(state.source === 'bot' ? f.replace('Maya can’t', 'The bot can’t') : f)}</li>`).join('')}</ul>
-  </div>`;
-
-function drawDavid() {
-  const { terms } = state;
-  const byBot = state.source === 'bot';
-  const caller = byBot ? 'A support bot' : 'Maya';
-  let heading = 'No calls right now';
-  let lead = 'When someone needs you, the case shows up here first so you can read it before you accept.';
-  let side = '';
-  if (state.phase === 'ringing') {
-    heading = `${caller} needs you`;
-    lead = 'Read the case first. The clock starts when you accept.';
-    side = `
-      <div class="panel stack">
-        <dl class="rows num">
-          <div><dt>You earn</dt><dd>$${terms.ratePerSec} per second</dd></div>
-          <div><dt>Minimum</dt><dd>${usd(terms.minFee)}</dd></div>
-          <div><dt>Time limit</dt><dd>${terms.maxSecs / 60} minutes</dd></div>
-          ${byBot ? `<div><dt>Paging fee already paid</dt><dd>${usd(state.summon.fee)}</dd></div>` : ''}
-        </dl>
-        ${button('accept', byBot ? 'Accept and answer' : 'Accept whisper call', 'main wide')}
-        ${button('decline', 'Decline', 'plain wide')}
-      </div>`;
-  } else if (state.phase === 'connecting') {
-    heading = 'Connecting';
-    lead = 'The company’s deposit is being locked, so your pay is guaranteed before you start.';
-    side = `<div class="panel">${waiting('Locking the deposit', 'This takes a few seconds.')}</div>`;
-  } else if (state.phase === 'active' || state.phase === 'settling') {
-    heading = byBot ? 'The bot is waiting for your answer' : 'You’re on with Maya';
-    lead = byBot ? 'Write what it should tell the customer.' : 'Only she can hear you.';
-    side = liveCall('Your earnings', 'david', byBot && state.phase === 'active' ? `
-      <div><label for="ruling">Your answer</label>
-      <textarea id="ruling" maxlength="500" placeholder="Middle names alone don’t need a new ID. Add a note and release it."></textarea></div>
-      ${button('answerBot', 'Send answer and settle', 'main wide')}` : '');
-  } else if (state.phase === 'settled') {
-    heading = `You earned ${usd(state.receipt.paid)}`;
-    lead = `${state.receipt.seconds} seconds with ${byBot ? 'a support bot' : 'Maya'}. The USDC is already in your account.`;
-    side = `<div class="panel stack">${receiptLinks()}</div>`;
-  }
-  const showCase = !['idle', 'checking', 'settled'].includes(state.phase);
-  return `
-    <h1>${heading}</h1><p class="lead">${lead}</p>
-    ${showCase ? `<div class="cols">${contextCard()}<div class="side">${side}</div></div>` : side && `<div class="cols"><div>${side}</div></div>`}`;
-}
-
-// ---------- Treasury ----------
-
-const capMeter = (name, l) => `
-  <div>
-    <h2>${name}</h2>
-    <div class="meter" role="meter" aria-label="${name}, used today" aria-valuemin="0" aria-valuemax="${l.cap}" aria-valuenow="${l.spent}">
-      <i style="width:${l.cap ? Math.min(l.spent / l.cap, 1) * 100 : 0}%"></i></div>
-    <p class="num">${usd(l.spent)} of ${usd(l.cap)} used today</p>
-  </div>`;
-
-function callRow(c) {
-  const link = (hash, label) => (hash ? `<a href="${txLink(hash)}" target="_blank" rel="noopener">${label}</a>` : 'Not recorded');
-  const when = c.startedAt ? new Date(c.startedAt * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-  const settled = c.status === 'settled';
-  return `<tr>
-    <td>${c.callId}</td><td>${when}</td><td>${c.source === 'bot' ? 'Support bot' : 'Maya'}${c.disputed ? ' (flagged)' : ''}</td>
-    <td class="r">${settled ? `${c.seconds}s` : 'Live'}</td>
-    <td class="r">${settled ? usd(c.paid) : ''}</td><td class="r">${settled ? usd(c.refund) : ''}</td>
-    <td>${link(c.startTx, 'Deposit')}</td><td>${settled ? link(c.endTx, 'Settlement') : ''}</td></tr>`;
-}
-
-function drawTreasury() {
-  if (!treasury) return `<h1>Treasury</h1><p class="lead">Reading balances from Stellar…</p>`;
-  const { balance, limits, calls } = treasury;
-  return `
-    <h1>Treasury</h1>
-    <p class="lead">Finance sets a daily cap once. The contract enforces it on every call, so nobody has to approve calls one by one.</p>
-    <div class="duo">
-      <div class="panel stack">
-        <h2>Company balance</h2>
-        <p class="big num">${usd(balance)}</p>
-        <p class="muted small">USDC on Stellar Testnet. <a href="${esc(config.contractUrl)}" target="_blank" rel="noopener">View the escrow contract</a></p>
-        <form class="cap-form" id="cap-form">
-          <div><label for="cap">Maya’s daily cap ($)</label>
-          <input id="cap" name="cap" type="number" inputmode="decimal" min="0" max="500" step="0.01" required value="${limits.maya.cap}"></div>
-          <button class="btn plain" ${busy ? 'disabled' : ''}>${busy === 'setCap' ? 'Saving…' : 'Save cap'}</button>
-        </form>
-      </div>
-      <div class="panel stack">
-        ${capMeter('Maya', limits.maya)}
-        ${capMeter('Support bot', limits.bot)}
-        <p class="muted small">A live call counts its full deposit until it settles. Caps reset at midnight UTC.</p>
-      </div>
-    </div>
-    <div class="panel table-wrap">
-      ${calls.length ? `<table>
-        <caption>Calls</caption>
-        <thead><tr><th>No.</th><th>Started</th><th>Agent</th><th class="r">Time</th><th class="r">Paid</th><th class="r">Returned</th><th colspan="2">On Stellar</th></tr></thead>
-        <tbody class="num">${calls.map(callRow).join('')}</tbody></table>`
-      : '<h2>Calls</h2><p class="muted">No calls yet. Start one from Maya’s desk.</p>'}
+    <ul class="chat">
+      <li>${face('customer', 28)}<div><div class="top"><b>${esc(firstName())} (You)</b></div><p>${esc(state.ticket.opening)}</p></div></li>
+      <li><span class="bot">${icon('bot', 18)}</span><div><div class="top"><b>Support bot</b></div>
+        <p>${bot
+          ? 'It’s held because your name is close to one on a watch list. I’m not sure enough to clear it, so I can pay a specialist to join.'
+          : 'It’s held because your name is close to one on a watch list. I can’t clear that myself, but a person can.'}</p></div></li>
+    </ul>
+    <div class="actions">
+      ${button(bot ? 'askBot' : 'escalate', 'Talk to a specialist', 'main full')}
+      <p class="note">Covered by support. You pay nothing.</p>
     </div>`;
 }
 
+// ---------- Expert: the browser window ----------
+
+const cardTitle = (text) => `<h1 class="card-title">${text}<span class="sep">•</span>Ticket #${esc(state.ticket.id)}</h1>`;
+const customerRow = (tools = '') => `
+  <div class="row person">${face('customer', 32)}<div><b>${esc(state.ticket.customer)}</b><span class="small muted">${esc(state.ticket.transfer)}</span></div>${tools}</div>`;
+const expertTools = (end) => (end ? `<div class="tools">
+  ${button('mute', `${icon(end.micOn ? 'mic' : 'micOff', 14)}${end.micOn ? 'Mute' : 'Unmute'}`, '', `data-role="expert" aria-pressed="${!end.micOn}"`)}
+  ${button('sound', `${icon(end.soundOn ? 'sound' : 'soundOff', 14)}${end.soundOn ? 'Speaker' : 'Sound off'}`, '', `data-role="expert" aria-pressed="${!end.soundOn}"`)}</div>` : '');
+const rateLine = () => {
+  const { ratePerSec } = state.terms;
+  return `Rate: $${ratePerSec}/sec (${usd(ratePerSec * 60)}/min)<span class="sep">•</span>Escrow: ${usd(state.deposit)} USDC locked<span class="sep">•</span>Stellar Testnet`;
+};
+
+function drawLive() {
+  const { phase, terms } = state;
+  if (phase === 'ringing') {
+    return `<div class="card">
+      ${cardTitle(`Incoming call from ${esc(state.ticket.customer)}`)}
+      ${customerRow()}
+      <div class="row"><ul class="facts">${state.ticket.facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>
+      <div class="row"><dl class="rows num">
+        <div><dt>You earn</dt><dd>$${terms.ratePerSec}/sec, ${usd(terms.minFee)} minimum</dd></div>
+        <div><dt>Paid by</dt><dd>${state.source === 'bot' ? 'The company’s AI bot' : 'The company’s support desk'}</dd></div>
+        ${state.summon ? `<div><dt>Paging fee, already yours</dt><dd>${usd(state.summon.fee)} ${out(state.summon.tx, 'x402 payment')}</dd></div>` : ''}
+      </dl></div>
+      <div class="actions">
+        ${button('decline', 'Decline')}
+        ${button('accept', 'Accept call', 'main')}
+        <p class="note">The clock starts when you accept.</p>
+      </div></div>`;
+  }
+  if (phase === 'connecting') {
+    return `<div class="card">${cardTitle(`Joining ${esc(state.ticket.customer)}`)}${customerRow()}
+      <div class="live"><p>Locking ${usd(terms.ratePerSec * terms.maxSecs)} USDC on Stellar</p>
+      <p class="small muted">Your pay is secured before you say a word. This takes a few seconds.</p></div></div>`;
+  }
+  if (inCall()) {
+    const end = ends.expert;
+    const note = audioNote('expert');
+    return `<div class="card">
+      ${cardTitle(`Live Call with ${esc(state.ticket.customer)}`)}
+      ${customerRow(expertTools(end))}
+      <div class="live">
+        <div class="faces">${wave('expert')}${face('customer', 64)}${wave('expert')}</div>
+        <p class="earned num"><span data-live="time"></span> elapsed<span class="sep">•</span><span class="good">+<span data-live="cost"></span> USDC</span></p>
+        <p class="small muted num" style="margin-top:4px">${rateLine()}</p>
+        ${note ? `<p class="small" style="margin-top:6px">${note}</p>` : ''}
+      </div>
+      ${chat('expert')}
+      ${composer('expert')}
+      <div class="actions">
+        ${state.cleared ? '<button class="btn" disabled>Compliance Override Approved</button>' : button('approve', 'Approve Compliance Override', '', phase === 'active' ? '' : 'disabled')}
+        ${phase === 'settling' ? '<button class="btn" disabled>Settling on Stellar…</button>' : button('end', 'End &amp; Settle Payout', '', 'data-role="expert"')}
+        ${state.error ? `<p class="note" role="alert">${esc(state.error)}</p>` : '<p class="note">Settles to your wallet via Stellar Soroban escrow when you hang up.</p>'}
+      </div></div>`;
+  }
+  if (phase === 'settled') {
+    const { receipt } = state;
+    return `<div class="card">
+      ${cardTitle(`Call with ${esc(state.ticket.customer)}`)}
+      <div class="live"><p class="big good num">+${usd(receipt.paid)} USDC</p><p class="muted">Paid to your wallet</p></div>
+      <div class="row"><dl class="rows num">
+        <div><dt>Time on the call</dt><dd>${receipt.seconds} seconds</dd></div>
+        <div><dt>Locked by the company</dt><dd>${usd(receipt.deposit)}</dd></div>
+        <div><dt>Returned to the company</dt><dd>${usd(receipt.refund)}</dd></div>
+        <div><dt>Hold</dt><dd>${state.cleared ? 'Cleared' : 'Not cleared'}</dd></div>
+      </dl></div>
+      <p class="row links">${out(state.endTx, 'Payout on Stellar')}${out(state.startTx, 'Deposit')}${state.summon ? out(state.summon.tx, 'x402 paging fee') : ''}${state.disputeTx ? out(state.disputeTx, 'Review flag') : ''}</p>
+    </div>`;
+  }
+  return `<div class="empty"><h1>No calls right now</h1><p class="muted">When a customer needs you, their case shows up here before you accept.</p></div>`;
+}
+
+const settledCalls = () => (treasury?.calls ?? []).filter((c) => c.status === 'settled');
+const payerName = (c) => (c.source === 'bot' ? 'AI bot' : 'Support desk');
+const when = (c) => (c.startedAt ? new Date(c.startedAt * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not recorded');
+const paidToday = () => settledCalls()
+  .filter((c) => c.settledAt && new Date(c.settledAt * 1000).toDateString() === new Date().toDateString())
+  .reduce((sum, c) => sum + c.paid, 0);
+
+const table = (title, head, rows, none) => `
+  <div class="card wide"><h1 class="card-title">${title}</h1>
+  ${rows.length ? `<div class="table"><table class="num"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<p class="row muted">${none}</p>`}</div>`;
+
+const drawHistory = () => table('Past calls',
+  '<th>Started</th><th>Paid by</th><th class="r">Time</th><th class="r">Earned</th><th>Status</th>',
+  settledCalls().map((c) => `<tr><td>${when(c)}</td><td>${payerName(c)}</td><td class="r">${clock(c.seconds)}</td><td class="r">${usd(c.paid)}</td><td>${c.disputed ? 'In review' : 'Settled'}</td></tr>`),
+  'No calls yet.');
+
+const drawPayouts = () => `
+  <div class="duo">
+    <div class="card"><div class="row"><p class="muted">Paid today</p><p class="big num">${usd(paidToday())}</p></div></div>
+    <div class="card"><div class="row"><p class="muted">In your wallet</p><p class="big num">${treasury ? usd(treasury.expertBalance) : '…'}</p></div></div>
+  </div>
+  ${table('Payouts', '<th>Settled call</th><th class="r">Amount</th><th>Transaction</th>',
+    settledCalls().map((c) => `<tr><td>${when(c)}</td><td class="r">${usd(c.paid)} USDC</td><td>${c.endTx ? out(c.endTx, 'View on Stellar') : 'Not recorded'}</td></tr>`),
+    'No payouts yet.')}`;
+
+function drawExpert() {
+  const tabs = [['live', `Live Call${inCall() ? ' [Active]' : state.phase === 'ringing' ? ' [Incoming]' : ''}`], ['history', 'History'], ['payouts', `Payouts (${usd(paidToday())} today)`]];
+  return `
+    <header class="site-head">
+      <p class="brand">${icon('chat', 21)}Human on Call</p>
+      <div class="tabs" role="tablist" aria-label="Expert pages">${tabs.map(([id, label]) =>
+        `<button role="tab" id="tab-${id}" data-tab="${id}" aria-controls="expert-body" aria-selected="${id === expertTab}" tabindex="${id === expertTab ? 0 : -1}" class="num">${label}</button>`).join('')}</div>
+    </header>
+    <div class="body" id="expert-body" role="tabpanel" aria-labelledby="tab-${expertTab}">${{ live: drawLive, history: drawHistory, payouts: drawPayouts }[expertTab]()}</div>`;
+}
+
+// ---------- Company ----------
+
+const capMeter = (name, l) => `
+  <div><b>${name}</b>
+    <div class="meter" role="meter" aria-label="${name}, used today" aria-valuemin="0" aria-valuemax="${l.cap}" aria-valuenow="${l.spent}"><i style="width:${l.cap ? Math.min(l.spent / l.cap, 1) * 100 : 0}%"></i></div>
+    <p class="small muted num">${usd(l.spent)} of ${usd(l.cap)} used today</p></div>`;
+
+function drawCompany() {
+  const head = `<header class="site-head"><p class="brand">${icon('chat', 21)}Human on Call</p></header>`;
+  if (!treasury) return `${head}<div class="body"><p class="empty muted">Reading balances from Stellar…</p></div>`;
+  const { balance, limits, calls } = treasury;
+  return `${head}<div class="body">
+    <div class="duo">
+      <div class="card"><h1 class="card-title">Company balance</h1><div class="row stack">
+        <p class="big num">${usd(balance)}</p>
+        <p class="small muted">USDC on Stellar Testnet. <a href="${esc(config.contractUrl)}" target="_blank" rel="noopener">View the escrow contract</a></p>
+        <form class="cap-form" id="cap-form">
+          <div><label for="cap">Support desk daily cap ($)</label>
+          <input id="cap" type="number" inputmode="decimal" min="0" max="500" step="0.01" required value="${limits.support.cap}"></div>
+          <button class="btn" ${busy ? 'disabled' : ''}>${busy === 'setCap' ? 'Saving…' : 'Save cap'}</button>
+        </form></div></div>
+      <div class="card"><h2 class="card-title">Spending today</h2><div class="row stack">
+        ${capMeter('Support desk', limits.support)}${capMeter('AI bot', limits.bot)}
+        <p class="small muted">The contract enforces these caps. A live call counts its full deposit until it settles. Caps reset at midnight UTC.</p></div></div>
+    </div>
+    ${table('Calls', '<th>No.</th><th>Started</th><th>Paid by</th><th class="r">Time</th><th class="r">Paid</th><th class="r">Returned</th><th>On Stellar</th>',
+      calls.map((c) => {
+        const done = c.status === 'settled';
+        return `<tr><td>${c.callId}</td><td>${when(c)}</td><td>${payerName(c)}</td><td class="r">${done ? clock(c.seconds) : 'Live'}</td>
+          <td class="r">${done ? usd(c.paid) : ''}</td><td class="r">${done ? usd(c.refund) : ''}</td>
+          <td>${c.startTx ? out(c.startTx, 'Deposit') : ''} ${c.endTx ? out(c.endTx, 'Settlement') : ''}</td></tr>`;
+      }), 'No calls yet.')}
+  </div>`;
+}
+
+const drawControls = () => {
+  const view = document.body.dataset.view;
+  const lock = state.phase !== 'idle';
+  const option = (id, label) => `<button type="button" data-pager="${id}" aria-pressed="${pager === id}" ${lock ? 'disabled' : ''}>${label}</button>`;
+  return `
+    ${view === 'company' || view === 'expert' ? '' : `<div class="switch"><span id="pager-label">Who calls David?</span>
+      <div class="options" role="group" aria-labelledby="pager-label">${option('support', 'Support desk')}${option('bot', `AI bot, pays ${usd(config.summonFee)} over x402`)}</div></div>`}
+    ${view === 'both' ? '' : '<a href="#">See both sides</a>'}
+    ${view === 'company' ? '' : '<a href="#company">Company balance and caps</a>'}`;
+};
+
 // ---------- Drawing ----------
 
-const draw = { maya: drawMaya, david: drawDavid, treasury: drawTreasury };
-const currentView = () => (VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'maya');
+const drawn = new Map();
+
+/** Replace a region only when it changed, keeping what is typed, the focus and the scroll. */
+function paint(sel, html) {
+  if (drawn.get(sel) === html) return;
+  drawn.set(sel, html);
+  const el = $(sel);
+  const active = el.contains(document.activeElement) ? document.activeElement : null;
+  const id = active?.id;
+  const action = active?.dataset.action;
+  const cursor = active?.matches('input:not([type=number])') ? [active.selectionStart, active.selectionEnd] : null;
+  el.innerHTML = html;
+  const again = (id && document.getElementById(id)) || (action && $(`[data-action="${action}"]`, el));
+  again?.focus({ preventScroll: true });
+  if (cursor && again) again.setSelectionRange(...cursor);
+  const list = $('[data-chat]', el);
+  if (list) list.scrollTop = list.scrollHeight;
+}
 
 function render() {
   if (!state) return;
-  const view = currentView();
-  for (const v of VIEWS) {
-    const on = v === view;
-    $(`#view-${v}`).hidden = !on;
-    const tab = $(`#tab-${v}`);
-    tab.setAttribute('aria-selected', on);
-    tab.tabIndex = on ? 0 : -1;
-  }
-  document.title = `${state.phase === 'ringing' && view === 'david' ? 'Incoming call: ' : ''}${TITLES[view]} | Human on Call`;
-  $('.dot').hidden = state.phase !== 'ringing';
-
-  // Keep whatever the person is typing across a redraw.
-  const typed = $('#ruling')?.value;
-  const focused = document.activeElement?.id;
-  $(`#view-${view}`).innerHTML = draw[view]();
-  if (typed && $('#ruling')) $('#ruling').value = typed;
-  if (['ruling', 'cap'].includes(focused)) $(`#${focused}`)?.focus();
-  tickLive();
+  const hash = location.hash.slice(1);
+  const view = document.body.dataset.view = VIEWS.includes(hash) ? hash : 'both';
+  const shown = { customer: ['both', 'customer'], expert: ['both', 'expert'], company: ['company'] };
+  if (shown.customer.includes(view)) paint('#view-customer', drawCustomer());
+  if (shown.expert.includes(view)) paint('#view-expert', drawExpert());
+  if (shown.company.includes(view)) paint('#view-company', drawCompany());
+  paint('#controls', drawControls());
+  document.title = `${state.phase === 'ringing' && view === 'expert' ? 'Incoming call: ' : ''}${{ both: 'Demo', customer: 'Customer', expert: 'Expert', company: 'Company' }[view]} | Human on Call`;
+  tick();
 }
 
-function tickLive() {
-  if (!state || !['active', 'settling'].includes(state.phase)) return;
+function tick() {
+  $('#phone-time').textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/ [AP]M/, '');
+  if (!state || !inCall()) return;
   const elapsed = elapsedNow();
-  const cost = costSoFar(elapsed, state.terms);
-  const set = (name, text) => document.querySelectorAll(`[data-live="${name}"]`).forEach((el) => { el.textContent = text; });
-  set('time', clock(elapsed));
-  set('cost', usd(cost));
-  set('paid', `${usd(cost)} to David`);
-  set('back', `${usd(state.deposit - cost)} back to treasury`);
-  document.querySelectorAll('[data-live="bar"]').forEach((el) => { el.style.transform = `scaleX(${cost / state.deposit})`; });
+  $$('[data-live="time"]').forEach((el) => { el.textContent = clock(elapsed); });
+  $$('[data-live="cost"]').forEach((el) => { el.textContent = usd(costSoFar(elapsed, state.terms)); });
 }
-setInterval(tickLive, 200);
+setInterval(tick, 250);
+
+// The waves show the last second or so of the voice each side is hearing.
+const heard = { customer: [], expert: [] };
+const SHAPE = Array.from({ length: 20 }, (_, i) => 0.35 + 0.65 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6)));
+function drawWave(role, level) {
+  const levels = heard[role];
+  levels.push(level);
+  if (levels.length > 60) levels.shift();
+  $$(`[data-wave="${role}"]`).forEach((el, right) => {
+    [...el.children].forEach((bar, i) => {
+      const age = right ? i : 19 - i; // newest sound sits next to the middle
+      const value = levels[levels.length - 1 - age * 3] ?? 0;
+      bar.style.transform = `scaleY(${Math.max(0.07, Math.min(1, value * 1.3) * SHAPE[i])})`;
+    });
+  });
+}
 
 let noticeTimer;
 function notice(text) {
@@ -303,73 +383,80 @@ function notice(text) {
   el.textContent = text ?? '';
   el.hidden = !text;
   clearTimeout(noticeTimer);
-  if (text) noticeTimer = setTimeout(() => notice(null), 9000);
+  if (text) noticeTimer = setTimeout(notice, 8000);
 }
 
 // ---------- Audio ----------
 
 function takeEnd(role) {
   ends[role]?.close();
-  ends[role] = new WhisperEnd({
+  heard[role] = [];
+  ends[role] = new CallAudio({
     role,
-    muted: false,
     send: (data) => send('rtc', data),
-    onStatus: (status, hasMic) => { audio = { status, hasMic }; if (currentView() !== 'treasury') render(); },
-    onLevel: (level) => document.querySelectorAll('.level i').forEach((bar, i) => {
-      bar.style.transform = `scaleY(${Math.max(0.18, Math.min(1, level * [0.6, 0.85, 1, 0.8, 0.55][i] * 1.4))})`;
-    }),
+    onStatus: (status, hasMic) => { audio[role] = { status, hasMic }; render(); },
+    onLevel: (level) => drawWave(role, level),
   });
 }
 
-function dropAudio() {
-  for (const role of ['maya', 'david']) { ends[role]?.close(); ends[role] = null; }
-  audio = { status: 'off', hasMic: true };
+function startAudio() {
+  const both = Boolean(ends.customer && ends.expert);
+  for (const end of Object.values(ends)) {
+    if (!end) continue;
+    if (both) end.setSound(false); // both sides in one window would echo
+    end.start();
+  }
+  if (both) notice('Both sides are in this window, so sound is off to stop an echo. Open the expert side in its own window to hear the call.');
 }
 
-// ---------- Messages ----------
+function dropAudio() {
+  for (const role of ['customer', 'expert']) {
+    ends[role]?.close();
+    ends[role] = null;
+    audio[role] = { status: 'off' };
+  }
+}
+
+// ---------- Messages from the server ----------
 
 const ANNOUNCE = {
   INCOMING_CALL: 'Calling David.',
-  CALL_ACCEPTED: 'Call connected. Billing has started.',
-  CALL_DECLINED: 'David declined the call. Nothing was charged.',
-  CALL_CANCELLED: 'Call cancelled. Nothing was charged.',
-  CALL_SETTLED: 'Call settled on Stellar.',
+  CALL_ACCEPTED: 'Call connected.',
+  CALL_DECLINED: 'David declined the call.',
+  CALL_CANCELLED: 'Call cancelled.',
+  HOLD_CLEARED: 'David cleared the hold.',
+  CALL_SETTLED: 'Call ended and settled on Stellar.',
 };
 
 function onMessage(message) {
   if (message.type === 'rtc') return ends[message.to]?.receive(message);
-  if (message.type === 'TREASURY') {
-    treasury = message.treasury;
-    if (currentView() === 'treasury') render();
-    return;
-  }
-  if (message.type === 'CAP_CHANGED') { busy = null; $('#announce').textContent = 'Daily cap saved on Stellar.'; return render(); }
+  if (message.type === 'TREASURY') { treasury = message.treasury; return render(); }
+  if (message.type === 'CAP_CHANGED') { if (busy === 'setCap') notice('Daily cap saved on Stellar.'); busy = null; return render(); }
   if (message.type === 'ACTION_FAILED') {
     busy = null;
-    if (['escalate', 'accept'].includes(message.action)) dropAudio();
+    if (['escalate', 'askBot', 'accept'].includes(message.action)) dropAudio();
     render();
     return notice(message.error);
   }
 
   state = message.state;
   receivedAt = performance.now();
-  busy = null;
+  if (message.type !== 'MESSAGE') busy = null;
   if (message.type === 'HELLO') ({ treasury, config } = message);
-  if (message.type === 'CALL_ACCEPTED' && state.source === 'maya') {
-    const both = Boolean(ends.maya && ends.david);
-    for (const end of Object.values(ends)) if (end) { end.muted = both; end.start(); }
-  }
+  if (message.type === 'INCOMING_CALL') expertTab = 'live';
+  if (message.type === 'CALL_ACCEPTED') { drafts.expert = DRAFTS.expert; drafts.customer = ''; startAudio(); }
+  if (message.type === 'MESSAGE' && state.messages.at(-1).from === 'expert' && state.messages.length === 2) drafts.customer ||= DRAFTS.customer;
   if (['idle', 'settling', 'settled'].includes(state.phase)) dropAudio();
   if (message.type === 'CALL_DECLINED') notice('David declined the call. Nothing was charged.');
-  if (message.type === 'CALL_FAILED') notice(state.error);
+  if (['CALL_FAILED', 'CALL_BLOCKED'].includes(message.type)) notice(state.error);
   if (ANNOUNCE[message.type]) $('#announce').textContent = ANNOUNCE[message.type];
   render();
 }
 
 const send = connect({
   onMessage,
-  onOpen: () => { $('#link-state').textContent = 'Stellar Testnet'; },
-  onClose: () => { $('#link-state').textContent = 'Reconnecting…'; },
+  onOpen: () => notice(null),
+  onClose: () => { notice('Lost the connection to the server. Reconnecting…'); },
 });
 
 function act(type, data) {
@@ -379,32 +466,76 @@ function act(type, data) {
   render();
 }
 
-// ---------- Clicks and keys ----------
+// ---------- Photo dialog ----------
+
+function openPhotoDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'photo-title');
+  dialog.innerHTML = `<div class="stack">
+    <h2 id="photo-title">Send an ID or photo</h2>
+    <p class="muted small">This is a demo, so please don’t use a real ID. Photos go to David’s screen and are not saved.</p>
+    <button type="button" class="btn main" data-pick="sample">Use the sample ID</button>
+    <button type="button" class="btn" data-pick="file">Choose a photo</button>
+    <button type="button" class="btn" data-pick="close">Cancel</button>
+    <input type="file" accept="image/*" hidden></div>`;
+  const file = $('input', dialog);
+  const sendPhoto = (photo) => { send('say', { role: 'customer', photo }); dialog.close(); };
+  dialog.addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-pick]')?.dataset.pick;
+    if (pick === 'sample') sendPhoto(sampleId());
+    if (pick === 'file') file.click();
+    if (pick === 'close') dialog.close();
+  });
+  file.addEventListener('change', () => file.files[0] && shrink(file.files[0]).then(sendPhoto, (e) => { dialog.close(); notice(e.message); }));
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+// ---------- Clicks, forms and keys ----------
+
+const local = {
+  mute: (role) => ends[role]?.setMic(!ends[role].micOn),
+  sound: (role) => ends[role]?.setSound(!ends[role].soundOn),
+  photo: openPhotoDialog,
+};
 
 document.addEventListener('click', (e) => {
-  const tab = e.target.closest('[data-view]');
-  if (tab) { location.hash = tab.dataset.view; return; }
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { expertTab = tab.dataset.tab; return render(); }
+  const choice = e.target.closest('[data-pager]');
+  if (choice) { pager = choice.dataset.pager; return render(); }
   const target = e.target.closest('[data-action]');
   if (!target) return;
   const { action, role } = target.dataset;
-  if (action === 'goDavid') { location.hash = 'david'; return; }
-  if (action === 'escalate') takeEnd('maya');
-  if (action === 'accept' && state.source === 'maya') takeEnd('david');
-  act(action, action === 'answerBot' ? { text: $('#ruling').value } : { role });
+  if (local[action]) { local[action](role); return render(); }
+  if (action === 'escalate' || action === 'askBot') takeEnd('customer');
+  if (action === 'accept') takeEnd('expert');
+  act(action, { role });
+});
+
+document.addEventListener('input', (e) => {
+  const role = e.target.closest('[data-composer]')?.dataset.composer;
+  if (role) drafts[role] = e.target.value;
 });
 
 document.addEventListener('submit', (e) => {
-  if (e.target.id !== 'cap-form') return;
   e.preventDefault();
-  act('setCap', { cap: $('#cap').value });
+  if (e.target.id === 'cap-form') return act('setCap', { cap: $('#cap').value });
+  const role = e.target.dataset.composer;
+  if (!role || !drafts[role].trim()) return;
+  if (!send('say', { role, text: drafts[role] })) return notice('Not connected to the server. Trying again now.');
+  drafts[role] = '';
+  render();
 });
 
-$('.tabs').addEventListener('keydown', (e) => {
+document.addEventListener('keydown', (e) => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-  if (!step) return;
-  const next = VIEWS[(VIEWS.indexOf(currentView()) + step + VIEWS.length) % VIEWS.length];
-  location.hash = next;
-  $(`#tab-${next}`).focus();
+  if (!step || !e.target.matches?.('[data-tab]')) return;
+  const tabs = ['live', 'history', 'payouts'];
+  expertTab = tabs[(tabs.indexOf(expertTab) + step + 3) % 3];
+  render();
+  $(`#tab-${expertTab}`).focus();
 });
 
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
