@@ -6,9 +6,8 @@ export const usd = (n) => money.format(n);
 export const clock = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
 export const txLink = (hash) => `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(hash)}`;
 
-/** Same rule as the contract: the time used, but at least the minimum and at most the deposit. */
-export const costSoFar = (elapsed, { ratePerSec, minFee, maxSecs }) =>
-  Math.min(Math.max(elapsed * ratePerSec, minFee), Math.max(maxSecs * ratePerSec, minFee));
+/** Same rule as the contract: units used times the rate, within the minimum and the deposit. */
+export const costSoFar = (units, { rate, minFee, maxUnits }) => Math.max(Math.min(units, maxUnits) * rate, minFee);
 
 /** Connects, and keeps reconnecting if the connection drops. */
 export function connect({ onMessage, onOpen, onClose }) {

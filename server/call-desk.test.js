@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CallDesk } from './call-desk.js';
+import { CallDesk, TERMS } from './call-desk.js';
+import { countWords } from '../web/js/words.js';
 import { parseContractError, toUnits } from './stellar.js';
 
-const settled = { elapsed_secs: 90n, payout: 27_000_000n, max_deposit: 150_000_000n };
+const settled = { units: 90n, elapsed_secs: 90n, payout: 27_000_000n, max_deposit: 150_000_000n };
 
 function makeDesk(overrides = {}) {
   const log = { events: [], rows: [], calls: [] };
@@ -12,6 +13,7 @@ function makeDesk(overrides = {}) {
     checkStart: record('checkStart'),
     prepareStart: () => record('startCall', { hash: 'START', result: 7n, closedAt: 1000 }),
     endCall: record('endCall', { hash: 'END', closedAt: 1090 }),
+    endChat: record('endChat', { hash: 'END', closedAt: 1090 }),
     claimTimeout: record('claimTimeout', { hash: 'LATE', closedAt: 1400 }),
     flagDispute: record('flagDispute', { hash: 'FLAG' }),
     getCall: async () => settled,
@@ -34,7 +36,7 @@ test('a full call: ring, accept, hang up, receipt from the chain', async () => {
   const s = desk.state();
   assert.deepEqual(log.events, ['PAGING', 'INCOMING_CALL', 'CALL_CONNECTING', 'CALL_ACCEPTED', 'CALL_SETTLING', 'CALL_SETTLED']);
   // 90 is the contract's figure; the local timer said 88.
-  assert.deepEqual(s.receipt, { seconds: 90, paid: 2.7, deposit: 15, refund: 12.3 });
+  assert.deepEqual(s.receipt, { units: 90, seconds: 90, paid: 2.7, deposit: 15, refund: 12.3 });
   assert.equal(s.endTx, 'END');
   assert.deepEqual(log.calls.at(-1), ['endCall', 'support', 7]);
 });
@@ -161,7 +163,7 @@ test('if the x402 payment fails, the support desk pays and the specialist still 
   assert.equal(desk.state().phase, 'ringing');
   await desk.accept();
   await desk.end('customer');
-  assert.deepEqual(log.calls.at(-1), ['endCall', 'support', 7]);
+  assert.deepEqual(log.calls.at(-1), ['endChat', 'support', 7, 0]);
   assert.equal(log.rows[0].mode, 'chat');
 });
 
@@ -170,4 +172,34 @@ test('a second customer cannot take over a live call', async () => {
   await desk.escalate('bot', { session: 'a' });
   await assert.rejects(desk.reserve('bot', { session: 'b' }), /with another customer/);
   assert.equal(desk.state().ticket.session, 'a');
+});
+
+test('a chat bills only the words the specialist writes', async () => {
+  const { desk, log } = makeDesk();
+  await desk.escalate('bot', { mode: 'chat' });
+  assert.deepEqual(log.calls[0], ['checkStart', 'bot', TERMS.chat]);
+  await desk.accept();
+  desk.say('customer', { text: 'My transfer has been stuck since yesterday' });
+  desk.say('expert', { text: 'Hi, I can see TX-8841.' });
+  desk.say('expert', { text: 'It is cleared 👍' });
+  assert.equal(desk.state().words, 8);
+  assert.deepEqual(log.rows.at(-1), { callId: 7, words: 8 });
+  await desk.end('customer');
+  assert.deepEqual(log.calls.at(-1), ['endChat', 'bot', 7, 8]);
+});
+
+test('words typed during a call are not billed as words', async () => {
+  const { desk, log } = makeDesk();
+  await desk.escalate('bot', { mode: 'call' });
+  await desk.accept();
+  desk.say('expert', { text: 'I will read it out' });
+  await desk.end('expert');
+  assert.deepEqual(log.calls.at(-1), ['endCall', 'david', 7]);
+});
+
+test('what counts as a word', () => {
+  assert.equal(countWords("  Don't send $5,000   yet... "), 4);
+  assert.equal(countWords('Ẹ káàárọ̀, ẹ ṣé'), 4);
+  assert.equal(countWords('👍 - ... !'), 0);
+  assert.equal(countWords(undefined), 0);
 });

@@ -14,8 +14,7 @@ const ROLES = ['TREASURY', 'SUPPORT', 'BOT', 'DAVID', 'RELAYER'];
 const SWAP_XLM = '2000';
 const TREASURY_MIN_USDC = 30;
 const BOT_USDC = '5';
-const DAILY_CAP = 50;
-const MAX_RATE = 0.05;
+const LIMIT = { cap: 50, maxRate: 0.05, maxWordRate: 0.1 };
 const ALLOWANCE = 500;
 const ALLOWANCE_LEDGERS = 500_000; // about 29 days
 
@@ -92,14 +91,14 @@ export async function setup(log = console.log) {
     log('Setting the treasury, daily caps and vetted specialist');
     const app = escrow(env);
     const treasury = (contractId, method, ...args) =>
-      invoke({ relayer: key.RELAYER, signer: key.TREASURY, contractId, method, args });
+      invoke({ relayer: key.RELAYER, signers: [key.TREASURY], contractId, method, args });
     const already = await app.getLimit('bot').then(() => true, () => false);
     if (!already) {
       await treasury(env.CONTRACT_ID, 'init', arg.address(app.address.treasury), arg.address(USDC_CONTRACT))
         .catch((e) => { if (e.code !== 1) throw e; });
       await treasury(env.CONTRACT_ID, 'set_expert', arg.address(app.address.david), arg.bool(true));
-      await app.setLimit('support', DAILY_CAP, MAX_RATE);
-      await app.setLimit('bot', DAILY_CAP, MAX_RATE);
+      await app.setLimit('support', LIMIT);
+      await app.setLimit('bot', LIMIT);
     }
     const { sequence } = await server.getLatestLedger();
     await treasury(USDC_CONTRACT, 'approve', arg.address(app.address.treasury), arg.address(env.CONTRACT_ID),

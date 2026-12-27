@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Human on Call</title>
-  <meta name="description" content="Your AI answers first, then hands over to a vetted specialist, paid by the second in USDC on Stellar.">
+  <meta name="description" content="Your AI answers first, then hands over to a vetted specialist, paid in USDC on Stellar: calls by the second, chats by the word.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,37 +15,56 @@
   <p id="notice" class="notice" role="alert" hidden></p>
   <p id="announce" class="sr" aria-live="polite"></p>
 
+  <header id="top" class="top"></header>
+
   <main>
-    <section id="customer" class="side-customer" aria-labelledby="label-customer">
-      <h2 id="label-customer" class="label">Customer view</h2>
-      <div class="phone">
-        <div class="phone-bar" aria-hidden="true">
-          <span id="phone-time"></span>
-          <i class="island"></i>
-          <svg viewBox="0 0 46 12" width="46" height="12" fill="currentColor"><path d="M0 8h2.5v4H0zM4 5.5h2.5V12H4zM8 3h2.5v9H8zM12 0h2.5v12H12z"/><rect x="21.5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="23.5" y="2.5" width="17" height="7" rx="1.5"/><path d="M44 4v4c1.300-.4 1.300-3.600 0-4z"/></svg>
+    <section class="intro">
+      <h1>When your AI can’t help, a person picks up.</h1>
+      <p>Human on Call is a support chat you add to your website with one line. When the AI brings in an expert, your company pays them on Stellar: by the second on a call, by the word in a chat.</p>
+    </section>
+
+    <section id="try" class="try" aria-labelledby="try-title">
+      <div class="try-head">
+        <h2 id="try-title">Try it live</h2>
+        <p id="guide" class="guide" aria-live="polite"></p>
+      </div>
+      <div id="switch" class="switch" role="group" aria-label="Which side you are playing"></div>
+      <div class="stage">
+        <div class="side-customer">
+          <h3 class="label">You as the customer</h3>
+          <div class="phone">
+            <div class="phone-in">
+              <div class="phone-bar" aria-hidden="true">
+                <span id="phone-time"></span>
+                <i class="island"></i>
+                <svg viewBox="0 0 46 12" width="42" height="11" fill="currentColor"><path d="M0 8h2.5v4H0zM4 5.5h2.5V12H4zM8 3h2.5v9H8zM12 0h2.5v12H12z"/><rect x="21.5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".45"/><rect x="23" y="2" width="16" height="8" rx="1.8"/><path d="M44 4v4c1.300-.4 1.300-3.600 0-4z" opacity=".5"/></svg>
+              </div>
+              <div id="view-customer" class="phone-screen"></div>
+              <i class="home" aria-hidden="true"></i>
+            </div>
+          </div>
         </div>
-        <div id="view-customer" class="phone-screen"></div>
+
+        <div class="side-expert">
+          <h3 class="label">You as the expert</h3>
+          <div class="window">
+            <div class="window-bar">
+              <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="address" id="address"></span>
+              <a class="pop" href="#expert" target="_blank" rel="noopener" aria-label="Open the expert side in its own window" title="Open in its own window"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+            </div>
+            <div id="view-expert"></div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section id="expert" class="side-expert" aria-labelledby="label-expert">
-      <h2 id="label-expert" class="label">Expert view</h2>
-      <div class="window">
-        <div class="window-bar">
-          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <a class="address" href="#expert" target="_blank" rel="noopener">Open this side in its own window</a>
-        </div>
-        <div id="view-expert"></div>
-      </div>
-    </section>
-
-    <section id="company" class="side-company" aria-labelledby="label-company">
-      <h2 id="label-company" class="label">Company view</h2>
+    <section class="side-company" aria-label="Company page">
       <div class="window"><div id="view-company"></div></div>
     </section>
-  </main>
 
-  <footer id="controls" class="controls"></footer>
+    <section id="more" class="more"></section>
+  </main>
 
   <noscript><p class="notice">This app needs JavaScript for live calls.</p></noscript>
   <script type="module" src="js/app.js"></script>

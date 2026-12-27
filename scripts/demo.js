@@ -1,9 +1,10 @@
-// One real call on Stellar Testnet without a browser: lock, talk, settle, check the books.
+// One real call and one real chat on Stellar Testnet, without a browser, then check the books.
 import { setup } from '../server/setup.js';
 import { escrow, explorer, usdcBalance } from '../server/stellar.js';
 import { receiptFrom, TERMS } from '../server/call-desk.js';
 
 const TALK_SECS = 60;
+const WORDS = 42;
 const say = (m = '') => console.log(m);
 const usd = (n) => `$${n.toFixed(2)}`;
 const balances = async (app) => {
@@ -17,27 +18,33 @@ const app = escrow(await setup((m) => say(`- ${m}`)));
 const before = await balances(app);
 
 say('\nA call the daily cap cannot cover is refused by the contract:');
-await app.checkStart('support', { ...TERMS, maxSecs: 3600 }).then(
+await app.checkStart('support', { ...TERMS.call, maxSecs: 3600 }).then(
   () => { throw new Error('The contract should have refused this call.'); },
   (e) => { if (e.code !== 7) throw e; say(`  "${e.message}"`); },
 );
 
-const start = await app.startCall('support', TERMS);
+const start = await app.startCall('support', TERMS.call);
 say(`\nCall ${start.result} is live. Deposit locked:\n  ${explorer.tx(start.hash)}`);
-say(`Talking for ${TALK_SECS} seconds...`);
+const chat = await app.startCall('bot', TERMS.chat);
+say(`\nChat ${chat.result} is open next to it. Deposit locked:\n  ${explorer.tx(chat.hash)}`);
+const chatEnd = await app.endChat('bot', chat.result, WORDS);
+say(`The payer and David both sign for ${WORDS} words. Settled:\n  ${explorer.tx(chatEnd.hash)}`);
+
+say(`\nTalking for ${TALK_SECS} seconds...`);
 await new Promise((r) => setTimeout(r, TALK_SECS * 1000));
-
 const end = await app.endCall('support', start.result);
-const r = receiptFrom(await app.getCall(start.result));
-say(`\nSettled in one transaction:\n  ${explorer.tx(end.hash)}`);
-say(`  ${r.seconds} seconds by the ledger clock`);
-say(`  ${usd(r.paid)} USDC to David, ${usd(r.refund)} USDC back to the treasury`);
+say(`Call settled:\n  ${explorer.tx(end.hash)}`);
 
-const after = await balances(app);
 const same = (a, b) => Math.abs(a - b) < 1e-6;
-const expected = Math.min(Math.max(r.seconds * TERMS.ratePerSec, TERMS.minFee), r.deposit);
-if (!same(r.paid, expected) || !same(after.david - before.david, r.paid)
-  || !same(before.treasury - after.treasury, r.paid) || !same(after.contract, before.contract)) {
-  throw new Error('The balances do not match the receipt.');
+let paid = 0;
+for (const [id, terms] of [[start.result, TERMS.call], [chat.result, TERMS.chat]]) {
+  const r = receiptFrom(await app.getCall(id));
+  say(`  ${r.units} ${terms.per}s: ${usd(r.paid)} USDC to David, ${usd(r.refund)} USDC back to the company`);
+  if (!same(r.paid, Math.min(Math.max(r.units * terms.rate, terms.minFee), r.deposit))) throw new Error('The price is wrong.');
+  paid += r.paid;
 }
-say('  Checked: David is up and the treasury is down by exactly that amount. Nothing is left in the contract.');
+const after = await balances(app);
+if (!same(after.david - before.david, paid) || !same(before.treasury - after.treasury, paid) || !same(after.contract, before.contract)) {
+  throw new Error('The balances do not match the receipts.');
+}
+say('  Checked: David is up and the company is down by exactly that amount. Nothing is left in the contract.');

@@ -25,7 +25,7 @@
       button { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px;
         background: var(--hoc, #171716); color: #fff; font: 500 15px/1 system-ui, sans-serif; cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / .22); }
       button:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 3px; }
-      .panel { width: 376px; height: min(680px, calc(100dvh - 40px)); border-radius: 16px; overflow: hidden; background: #f7f6f2;
+      .panel { width: 348px; height: min(540px, calc(100dvh - 40px)); border-radius: 18px; overflow: hidden; background: #f7f6f2;
         box-shadow: 0 16px 48px rgb(0 0 0 / .26); }
       iframe { width: 100%; height: 100%; border: 0; display: block; }
       [hidden] { display: none; }

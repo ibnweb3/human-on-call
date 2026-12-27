@@ -1,5 +1,5 @@
 // AI-to-human handover. The support AI pays a small x402 fee to page the specialist.
-// If they accept, the escrow contract bills the time against the AI's own daily cap.
+// If they accept, the escrow contract bills the call or chat against the AI's own daily cap.
 import express from 'express';
 import { HTTPFacilitatorClient } from '@x402/core/server';
 import { decodePaymentResponseHeader, wrapFetchWithPaymentFromConfig } from '@x402/fetch';
@@ -48,7 +48,7 @@ export function mountEscalation(app, { desk, payTo, tickets }) {
         desk.ring({ summon: { fee: SUMMON_FEE, tx: transaction } });
       }
     });
-    res.json({ status: 'paging', next: 'Billed per second from accept, by the escrow contract' });
+    res.json({ status: 'paging', next: 'Billed by the escrow contract once accepted: calls by the second, chats by the word' });
   });
 }
 
@@ -74,7 +74,7 @@ export function pager({ secret, endpoint }) {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ handoff }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(20_000), // then the support desk pays instead
     });
     if (!res.ok) throw await explain(res);
   };

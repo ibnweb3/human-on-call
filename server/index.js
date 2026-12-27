@@ -72,10 +72,8 @@ const desk = new CallDesk({
     if (event === 'INCOMING_CALL') ringTimer = setTimeout(() => desk.cancel('CALL_UNANSWERED'), RING_MS);
     else clearTimeout(ringTimer);
     if (event === 'CALL_SETTLED') {
-      const { seconds } = state.receipt;
       const kind = state.ticket.mode === 'chat' ? 'Chat' : 'Call';
-      const length = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-      chats.finish(session, state.messages, `${kind} with ${company.expert.name} ended after ${length}. You paid nothing.`);
+      chats.finish(session, state.messages, `${kind} with ${company.expert.name} ended. You paid nothing.`);
     }
     if (event === 'CALL_DECLINED' || event === 'CALL_UNANSWERED') {
       chats.finish(session, null, `${company.expert.name} can\u2019t answer right now. You can try again, or keep writing here.`);
@@ -117,17 +115,23 @@ const WEB = fileURLToPath(new URL('../web', import.meta.url));
 app.get('/widget', (_req, res) => res.sendFile('index.html', { root: WEB }));
 app.use(express.static(WEB));
 
+const paging = new Map(); // visitor session -> their request that is still being paid for
+
 /** The AI pays over x402 to page the specialist. If that payment fails, the support desk pays. */
 async function request(session, mode) {
+  if (paging.has(session)) return;
   const ticket = chats.ticket(session, mode);
   if (!sockets().some((c) => c.staff && ['both', 'expert'].includes(c.view))) {
     throw new Error('No specialist is online right now. Please try again later.');
   }
   const handoff = randomUUID();
+  const asked = { handoff, cancelled: false };
   tickets.set(handoff, ticket);
+  paging.set(session, asked);
   try {
     await page(handoff);
   } catch (e) {
+    if (asked.cancelled) return;
     if (e.refused) throw e;
     console.error(e.message);
     const { phase, ticket: current } = desk.call;
@@ -135,7 +139,17 @@ async function request(session, mode) {
     else if (phase === 'checking' && current.session === session) await desk.payFrom('support');
   } finally {
     tickets.delete(handoff);
+    if (paging.get(session) === asked) paging.delete(session);
   }
+}
+
+/** Cancelled before the payment even reached us: void the handover, so nobody is charged or called. */
+function cancelPaging(session) {
+  const asked = paging.get(session);
+  if (!asked) return;
+  asked.cancelled = true;
+  tickets.delete(asked.handoff);
+  paging.delete(session); // they may ask again right away
 }
 
 // Which browser holds each end of the audio call. Signaling goes only to that browser.
@@ -164,8 +178,7 @@ const forStaff = {
   async setCap(_ws, { cap }) {
     const value = Number(cap);
     if (!(value >= 0 && value <= 500)) throw new Error('Enter a cap between $0 and $500.');
-    const { maxRate } = await chain.getLimit('bot');
-    const { hash } = await chain.setLimit('bot', value, maxRate);
+    const { hash } = await chain.setLimit('bot', { ...await chain.getLimit('bot'), cap: value });
     toStaff({ type: 'CAP_CHANGED', cap: value, tx: hash });
     await pushTreasury();
   },
@@ -203,7 +216,11 @@ async function handle(ws, message) {
   }
   if (Object.hasOwn(forVisitor, type)) return forVisitor[type](ws, message);
   if (Object.hasOwn(forCaller, type)) {
-    if (desk.call.ticket?.session !== ws.session) throw new Error('This call has already ended.');
+    if (type === 'cancel') cancelPaging(ws.session);
+    if (desk.call.ticket?.session !== ws.session) {
+      if (type === 'cancel') return;
+      throw new Error('This call has already ended.');
+    }
     return forCaller[type](ws, message);
   }
   if (Object.hasOwn(forStaff, type)) {
@@ -239,12 +256,12 @@ wss.on('connection', (ws) => {
   });
 });
 
-/** If the server stopped mid-call, finish that call once its time limit has passed. */
+/** If the server stopped mid-way: settle a chat by its saved word count, or a call once its time limit has passed. */
 async function recoverOpenCalls() {
-  for (const { callId } of history.rows().filter((r) => r.status === 'active')) {
+  for (const { callId, mode, source, words = 0 } of history.rows().filter((r) => r.status === 'active')) {
     if (desk.call.callId === callId) continue;
     try {
-      const { hash, closedAt } = await chain.claimTimeout(callId);
+      const { hash, closedAt } = await (mode === 'chat' ? chain.endChat(source, callId, words) : chain.claimTimeout(callId));
       history.upsert({ callId, status: 'settled', endTx: hash, settledAt: closedAt, ...receiptFrom(await chain.getCall(callId)) });
       await pushTreasury();
     } catch (e) {

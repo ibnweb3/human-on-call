@@ -1,12 +1,17 @@
 // One specialist, one live call or chat at a time. Owns the call's state and decides who
 // may do what. Chain access and the clock are passed in, so it can be tested offline.
+import { countWords } from '../web/js/words.js';
 
-// $0.03 a second for up to 500 seconds, so the most a call can cost is $15.
-export const TERMS = { ratePerSec: 0.03, minFee: 1.5, maxSecs: 500 };
+// A call is paid by the second and a chat by the word the specialist writes.
+// Either way the most it can cost is $15, and that is what gets locked.
+export const TERMS = {
+  call: { per: 'second', rate: 0.03, minFee: 1.5, maxUnits: 500, maxSecs: 500 },
+  chat: { per: 'word', rate: 0.05, minFee: 1.5, maxUnits: 300, maxSecs: 1800 },
+};
 
 const IDLE = {
   phase: 'idle', ticket: null, source: null, callId: null, deposit: 0, startTx: null, endTx: null, receipt: null,
-  messages: [], cleared: false, disputed: false, disputeTx: null, summon: null, error: null,
+  messages: [], words: 0, cleared: false, disputed: false, disputeTx: null, summon: null, error: null,
 };
 const MAX_MESSAGES = 100;
 const MAX_PHOTO_CHARS = 400_000; // about 300 KB
@@ -14,7 +19,7 @@ const PHOTO = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 
 export class CallDesk {
   /**
-   * @param chain   escrow functions: checkStart, prepareStart, endCall, claimTimeout, flagDispute, getCall
+   * @param chain   escrow functions: checkStart, prepareStart, endCall, endChat, claimTimeout, flagDispute, getCall
    * @param notify  called with (eventName, state) after every change
    * @param save    called with a history row when a call starts, settles or is flagged
    */
@@ -25,10 +30,12 @@ export class CallDesk {
     this.timer = null;
   }
 
+  get terms() { return TERMS[this.call.ticket?.mode === 'chat' ? 'chat' : 'call']; }
+
   state() {
     const { call } = this;
     const elapsed = call.phase === 'active' || call.phase === 'settling' ? (this.now() - this.liveSince) / 1000 : 0;
-    return { ...call, terms: TERMS, elapsed };
+    return { ...call, terms: this.terms, elapsed };
   }
 
   #set(event, patch) {
@@ -59,7 +66,7 @@ export class CallDesk {
 
   async #check(source) {
     try {
-      await this.chain.checkStart(source, TERMS);
+      await this.chain.checkStart(source, this.terms);
     } catch (e) {
       this.#set('CALL_BLOCKED', { ...IDLE, error: e.message });
       throw e;
@@ -69,7 +76,7 @@ export class CallDesk {
   ring(extra = {}) {
     this.#need('checking');
     // Sign the deposit while David reads the case. Nothing is sent unless he accepts.
-    this.sendStart = this.chain.prepareStart(this.call.source, TERMS);
+    this.sendStart = this.chain.prepareStart(this.call.source, this.terms);
     this.#set('INCOMING_CALL', { phase: 'ringing', ...extra });
   }
 
@@ -83,7 +90,7 @@ export class CallDesk {
     this.#set(event, IDLE);
   }
 
-  /** David accepts: lock the deposit on Stellar. Billing starts at that ledger's timestamp. */
+  /** David accepts: lock the deposit on Stellar. A call is billed from that ledger's timestamp. */
   async accept() {
     this.#need('ringing');
     this.#set('CALL_CONNECTING', { phase: 'connecting' });
@@ -91,9 +98,10 @@ export class CallDesk {
       const { hash, result, closedAt } = await this.sendStart();
       this.liveSince = this.now();
       const callId = Number(result);
-      const deposit = Math.max(TERMS.ratePerSec * TERMS.maxSecs, TERMS.minFee);
+      const { rate, maxUnits, minFee, maxSecs } = this.terms;
+      const deposit = Math.max(rate * maxUnits, minFee);
       this.save({ callId, source: this.call.source, mode: this.call.ticket.mode, status: 'active', startTx: hash, startedAt: closedAt });
-      this.timer = setTimeout(() => this.#timeout(), (TERMS.maxSecs + 10) * 1000);
+      this.timer = setTimeout(() => this.#timeout(), (maxSecs + 10) * 1000);
       this.timer.unref?.();
       this.#set('CALL_ACCEPTED', { phase: 'active', callId, startTx: hash, deposit });
     } catch (e) {
@@ -104,15 +112,20 @@ export class CallDesk {
   /**
    * Hang up. David's key signs if he ends the call. If the customer does, whoever is paying
    * (the support desk or its bot) signs for them: customers have no key.
+   * A chat needs both signatures, because the contract cannot count the words itself.
    */
   async end(role) {
     this.#need('active');
-    const caller = role === 'expert' ? 'david' : this.call.source;
-    await this.#settle(() => this.chain.endCall(caller, this.call.callId));
+    const { source, callId, words } = this.call;
+    const caller = role === 'expert' ? 'david' : source;
+    await this.#settle(() => (this.terms.per === 'word'
+      ? this.chain.endChat(source, callId, words) : this.chain.endCall(caller, callId)));
   }
 
   async #timeout() {
-    if (this.call.phase === 'active') await this.#settle(() => this.chain.claimTimeout(this.call.callId));
+    if (this.call.phase !== 'active') return;
+    if (this.terms.per === 'word') await this.end('expert');
+    else await this.#settle(() => this.chain.claimTimeout(this.call.callId));
   }
 
   async #settle(send) {
@@ -145,7 +158,10 @@ export class CallDesk {
       message.text = String(text ?? '').trim().slice(0, 500);
       if (!message.text) throw new Error('Write a message first.');
     }
-    this.#set('MESSAGE', { messages: [...this.call.messages, message].slice(-MAX_MESSAGES) });
+    // Only the specialist's words are paid. Saved each time, so a restart cannot lose them.
+    const words = this.call.words + (from === 'expert' ? countWords(message.text) : 0);
+    if (this.terms.per === 'word' && words !== this.call.words) this.save({ callId: this.call.callId, words });
+    this.#set('MESSAGE', { words, messages: [...this.call.messages, message].slice(-MAX_MESSAGES) });
   }
 
   /** The specialist's one-click fix. The company system is mocked: this only updates the ticket. */
@@ -180,6 +196,7 @@ export class CallDesk {
 export function receiptFrom(onChain) {
   const usd = (units) => Number(units) / 1e7;
   return {
+    units: Number(onChain.units), // seconds of a call, words of a chat
     seconds: Number(onChain.elapsed_secs),
     paid: usd(onChain.payout),
     deposit: usd(onChain.max_deposit),

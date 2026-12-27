@@ -1,7 +1,7 @@
 // Everything that touches Stellar: reading the contract, and sending calls where
 // the relayer pays the network fee and the agent or expert only signs permission.
 import {
-  Account, Asset, authorizeEntry, BASE_FEE, Contract, Keypair, nativeToScVal,
+  Account, Address, Asset, authorizeEntry, BASE_FEE, Contract, Keypair, nativeToScVal,
   Networks, Operation, rpc, scValToNative, TransactionBuilder,
 } from '@stellar/stellar-sdk';
 
@@ -9,6 +9,28 @@ export const RPC_URL = 'https://soroban-testnet.stellar.org';
 export const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 export const PASSPHRASE = Networks.TESTNET;
 export const server = new rpc.Server(RPC_URL);
+
+/**
+ * Ask again if a request drops or hangs. Only connection problems are retried, never an answer
+ * we did not like. Safe for sending too: Stellar runs a signed transaction once, however often it arrives.
+ */
+export async function retry(ask, { tries = 4, waitMs = 8000 } = {}) {
+  for (let left = tries - 1; ; left -= 1) {
+    let timer;
+    const slow = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('Stellar is not answering.'), { dropped: true })), waitMs); });
+    try {
+      return await Promise.race([ask(), slow]);
+    } catch (e) {
+      if (!left || !(e.dropped || (e.isAxiosError && !e.response))) throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+for (const name of ['getAccount', 'getLatestLedger', 'getTransaction', 'sendTransaction', 'simulateTransaction']) {
+  const ask = server[name].bind(server);
+  server[name] = (...args) => retry(() => ask(...args));
+}
 
 // Circle's own testnet USDC, not a token made up for this demo.
 export const USDC = new Asset('USDC', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
@@ -37,6 +59,7 @@ const CONTRACT_ERRORS = {
   10: 'This call has already been settled.',
   11: 'This call has not reached its time limit yet.',
   12: 'This call is already flagged for review.',
+  13: 'Calls are billed by the second and chats by the word.',
 };
 
 export class ContractError extends Error {
@@ -105,7 +128,7 @@ const failure = (message, refused) => Object.assign(new Error(message), { refuse
 export async function send(tx, ...signers) {
   tx.sign(...signers);
   const sent = await server.sendTransaction(tx);
-  if (sent.status !== 'PENDING') throw failure(`Stellar did not accept the transaction (${sent.status}).`, true);
+  if (!['PENDING', 'DUPLICATE'].includes(sent.status)) throw failure(`Stellar did not accept the transaction (${sent.status}).`, true);
   const done = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 500 });
   if (done.status === 'FAILED') throw failure(`Transaction ${sent.hash} failed.`, true);
   if (done.status !== 'SUCCESS') throw failure(`No result yet for transaction ${sent.hash}.`, false);
@@ -114,19 +137,25 @@ export async function send(tx, ...signers) {
 
 /**
  * Build a contract call, ready to send. `relayer` is the transaction source and pays the
- * fee. `signer` (optional) approves this one exact call with an auth entry: no gas, no
+ * fee. Each of `signers` approves this one exact call with an auth entry: no gas, no
  * wallet popup.
  */
-async function prepare({ relayer, signer, contractId, method, args }, validSecs) {
+async function prepare({ relayer, signers = [], contractId, method, args }, validSecs) {
   const { account, maxTime } = await txContext(relayer.publicKey(), validSecs);
   const sequence = account.sequenceNumber(); // building a transaction advances the account object
   let tx = buildTx(account, new Contract(contractId).call(method, ...args), { maxTime });
   let sim = await simulate(tx);
 
-  if (signer) {
+  if (signers.length) {
     const validUntil = sim.latestLedger + Math.ceil(validSecs / 5);
     const auth = await Promise.all(
-      sim.result.auth.map((entry) => authorizeEntry(entry, signer, validUntil, PASSPHRASE)),
+      sim.result.auth.map((entry) => {
+        const { address: v1, addressV2: v2 } = entry.credentials; // the network may send either form
+        const who = Address.fromScAddress((v1 ?? v2).address).toString();
+        const signer = signers.find((k) => k.publicKey() === who);
+        if (!signer) throw new Error(`No key here can sign for ${who}.`);
+        return authorizeEntry(entry, signer, validUntil, PASSPHRASE);
+      }),
     );
     // Simulate again with the signatures in place, so the fee covers checking them.
     const signedOp = Operation.invokeHostFunction({ func: tx.operations[0].func, auth });
@@ -168,33 +197,47 @@ export function escrow(env) {
     ['TREASURY', 'SUPPORT', 'BOT', 'DAVID', 'RELAYER'].map((n) => [n.toLowerCase(), Keypair.fromSecret(env[`${n}_SECRET`])]),
   );
   const address = Object.fromEntries(Object.entries(keys).map(([n, k]) => [n, k.publicKey()]));
-  const run = (signer, method, ...args) =>
-    invoke({ relayer: keys.relayer, signer: keys[signer], contractId, method, args });
-  const startArgs = (agent, t) => [
-    arg.address(address[agent]), arg.address(address.david),
-    arg.i128(toUnits(t.ratePerSec)), arg.i128(toUnits(t.minFee)), arg.u64(t.maxSecs),
-  ];
+  const run = (signers, method, ...args) =>
+    invoke({ relayer: keys.relayer, signers: signers.map((n) => keys[n]), contractId, method, args });
+  const start = (agent, t) => ({
+    method: t.per === 'word' ? 'start_chat' : 'start_call',
+    args: [
+      arg.address(address[agent]), arg.address(address.david), arg.i128(toUnits(t.rate)), arg.i128(toUnits(t.minFee)),
+      ...(t.per === 'word' ? [arg.u64(t.maxUnits)] : []), arg.u64(t.maxSecs),
+    ],
+  });
 
   return {
     contractId,
     keys,
     address,
     /** Throws the contract's own reason if this agent could not start a call right now. */
-    checkStart: (agent, terms) => view(contractId, 'start_call', ...startArgs(agent, terms)),
-    startCall: (agent, terms) => run(agent, 'start_call', ...startArgs(agent, terms)),
+    checkStart: (agent, terms) => {
+      const { method, args } = start(agent, terms);
+      return view(contractId, method, ...args);
+    },
+    startCall: (agent, terms) => {
+      const { method, args } = start(agent, terms);
+      return run([agent], method, ...args);
+    },
     /** Signs the start in advance, so the call connects faster. Returns a function that sends it. */
     prepareStart: (agent, terms) => invokeLater({
-      relayer: keys.relayer, signer: keys[agent], contractId, method: 'start_call', args: startArgs(agent, terms),
+      relayer: keys.relayer, signers: [keys[agent]], contractId, ...start(agent, terms),
     }),
-    endCall: (caller, id) => run(caller, 'end_call', arg.address(address[caller]), arg.u64(id)),
-    claimTimeout: (id) => run(null, 'claim_timeout', arg.u64(id)),
-    flagDispute: (agent, id) => run(agent, 'flag_dispute', arg.u64(id)),
-    setLimit: (agent, cap, rate) =>
-      run('treasury', 'set_agent_limit', arg.address(address[agent]), arg.i128(toUnits(cap)), arg.i128(toUnits(rate))),
+    endCall: (caller, id) => run([caller], 'end_call', arg.address(address[caller]), arg.u64(id)),
+    /** The payer and the specialist both sign the word count. */
+    endChat: (agent, id, words) => run([agent, 'david'], 'end_chat', arg.u64(id), arg.u64(words)),
+    claimTimeout: (id) => run([], 'claim_timeout', arg.u64(id)),
+    flagDispute: (agent, id) => run([agent], 'flag_dispute', arg.u64(id)),
+    setLimit: (agent, { cap, maxRate, maxWordRate }) => run(['treasury'], 'set_agent_limit',
+      arg.address(address[agent]), ...[cap, maxRate, maxWordRate].map((n) => arg.i128(toUnits(n)))),
     getCall: (id) => view(contractId, 'get_call', arg.u64(id)),
     getLimit: async (agent) => {
       const l = await view(contractId, 'get_agent', arg.address(address[agent]));
-      return { cap: toDollars(l.daily_cap), spent: toDollars(l.spent), maxRate: toDollars(l.max_rate_per_sec) };
+      return {
+        cap: toDollars(l.daily_cap), spent: toDollars(l.spent),
+        maxRate: toDollars(l.max_rate_per_sec), maxWordRate: toDollars(l.max_rate_per_word),
+      };
     },
   };
 }

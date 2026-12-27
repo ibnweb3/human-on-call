@@ -1,20 +1,130 @@
 {
   "name": "Sample Pay",
   "greeting": "Hi! I'm the Sample Pay assistant. What can I help with?",
-  "suggestions": ["My $5,000 transfer is stuck. My supplier needs payment today.", "What are your fees?"],
+  "suggestions": [
+    "Take me to an expert",
+    "My $5,000 transfer is stuck and my supplier needs it today",
+    "What are your fees?"
+  ],
   "articles": [
-    { "title": "Fees", "keywords": ["fee", "fees", "cost", "price", "charge"], "answer": "Transfers cost 1% of the amount, up to $25. You see the fee before you confirm." },
-    { "title": "Delivery time", "keywords": ["long", "when", "arrive", "time", "days"], "answer": "Most transfers arrive the same day. Bank holidays can add a day." },
-    { "title": "Cancelling", "keywords": ["cancel", "undo", "stop"], "answer": "You can cancel from the transfer page until it says Sent." }
+    {
+      "title": "Fees",
+      "keywords": [
+        "fee",
+        "fees",
+        "cost",
+        "price",
+        "charge",
+        "charges"
+      ],
+      "answer": "Transfers cost 1% of the amount, up to $25. You see the fee before you confirm."
+    },
+    {
+      "title": "Delivery time",
+      "keywords": [
+        "long",
+        "when",
+        "arrive",
+        "time",
+        "days",
+        "fast"
+      ],
+      "answer": "Most transfers arrive the same day. Bank holidays can add a day."
+    },
+    {
+      "title": "Cancelling",
+      "keywords": [
+        "cancel",
+        "undo",
+        "stop"
+      ],
+      "answer": "You can cancel from the transfer page until it says Sent."
+    },
+    {
+      "title": "Limits",
+      "keywords": [
+        "limit",
+        "limits",
+        "maximum",
+        "most",
+        "much"
+      ],
+      "answer": "You can send up to $10,000 a day. For more, ask for a specialist and have your ID ready."
+    },
+    {
+      "title": "Exchange rate",
+      "keywords": [
+        "rate",
+        "rates",
+        "exchange",
+        "convert"
+      ],
+      "answer": "The rate you see when you confirm is the rate you get. It’s held for 30 minutes."
+    },
+    {
+      "title": "Documents",
+      "keywords": [
+        "document",
+        "documents",
+        "id",
+        "passport",
+        "verify",
+        "verification"
+      ],
+      "answer": "A passport, national ID or driver’s licence works. Upload it under Profile, then Verification."
+    },
+    {
+      "title": "Greeting",
+      "keywords": [
+        "hi",
+        "hello",
+        "hey",
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "answer": "Hello! Ask me about fees, delivery, limits or rates, or say you’d like an expert."
+    },
+    {
+      "title": "Thanks",
+      "keywords": [
+        "thanks",
+        "thank",
+        "great",
+        "ok",
+        "okay"
+      ],
+      "answer": "You’re welcome. Is there anything else?"
+    }
   ],
   "handoff": {
-    "keywords": ["stuck", "hold", "held", "blocked", "urgent", "complaint", "fraud"],
-    "personKeywords": ["human", "person", "someone", "agent", "specialist", "expert", "call"],
-    "personReply": "Of course. A specialist can help you now. Would you like a call or a chat?",
-    "reply": "I can see this needs a compliance check, and I'm not allowed to clear those. A specialist can. Would you like a call or a chat?",
+    "keywords": [
+      "stuck",
+      "hold",
+      "held",
+      "blocked",
+      "urgent",
+      "complaint",
+      "fraud"
+    ],
+    "personKeywords": [
+      "human",
+      "person",
+      "someone",
+      "agent",
+      "specialist",
+      "expert",
+      "call"
+    ],
+    "personReply": "Of course. David can help you now. Would you like a call or a chat?",
+    "reply": "This needs a specialist, because I’m not allowed to release a transfer myself. Would you like a call or a chat?",
     "unsure": "I'm not sure about that one, and I don't want to guess. A specialist can help. Would you like a call or a chat?"
   },
-  "expert": { "name": "David S.", "role": "Senior Specialist", "team": "Compliance Expert" },
+  "expert": {
+    "name": "David S.",
+    "role": "Senior Specialist",
+    "team": "Compliance Expert"
+  },
   "action": {
     "label": "Approve Compliance Override",
     "done": "Compliance Override Approved",

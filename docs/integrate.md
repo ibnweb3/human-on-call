@@ -34,7 +34,9 @@ Answer within 15 seconds:
 
 ## Any OpenAI-compatible model
 
-Set `AI_API_KEY`, `AI_BASE_URL` (ending in `/v1`) and `AI_MODEL`. The model must support JSON replies. It answers only from the articles in `company.json`.
+The quickest is a free Groq key from https://console.groq.com/keys: put it in `.env` as `AI_API_KEY` and restart. It uses `openai/gpt-oss-120b`.
+
+For any other provider, also set `AI_BASE_URL` (ending in `/v1`) and `AI_MODEL`. The model must support JSON replies. It is told to take facts only from the articles in `company.json`.
 
 ## Before you put it online
 
