@@ -337,6 +337,12 @@ textarea { width: 100%; padding: 8px 11px; border: 1px solid #a5a299; border-rad
 .week { display: flex; gap: 6px; }
 .week i { flex: 1; height: 10px; border-radius: 5px; background: var(--ink); }
 
+@media screen and (prefers-reduced-motion: no-preference) {
+  body:not(.paused) .box:not(.in) { opacity: 0; transform: translateY(var(--from, 56px)) scale(.94); }
+  .box.in { transition: opacity .45s, transform .65s cubic-bezier(.2, 1.2, .35, 1); }
+  .box.in + .box { transition-delay: .09s; }
+}
+
 /* Setup: add it to any site */
 .setup-intro { padding: 12px 0 22px; }
 .setup-intro h1 { font-size: 27px; line-height: 1.2; letter-spacing: -.02em; }

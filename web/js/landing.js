@@ -166,9 +166,11 @@ function showStep(i, moving = true) {
 
 function countUp(el, to) {
   const from = performance.now();
+  let last = el.textContent;
   const frame = (now) => {
+    if (el.textContent !== last) return; // a visitor changed the number meanwhile
     const t = Math.min(1, Math.max(0, now - from) / 900);
-    el.textContent = usd(to * (1 - (1 - t) ** 3));
+    last = el.textContent = usd(to * (1 - (1 - t) ** 3));
     if (t < 1 && el.isConnected) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -204,12 +206,48 @@ function showLimit() {
     : over === 0 ? 'That’s the limit. From here, every extra second earns nothing.' : `${clock(-over)} left before the money stops.`);
 }
 
+// ---------- Boxes that arrive as you scroll ----------
+
+const BOXES = '#more .play > *, #more .why';
+
+/** What moves inside a box once it arrives. */
+function arrive(box) {
+  if (box.matches('.bills')) {
+    $$('.bar i', box).forEach((el, i) => el.animate([{ transform: 'scaleX(0)' }, { transform: el.style.transform }], { duration: 800, delay: 150 + i * 180, easing: EASE, fill: 'backwards' }));
+    const bill = $('#bill-ours');
+    return countUp(bill, Number(bill.textContent.replace(/[$,]/g, '')));
+  }
+  $$('[data-day]', box).forEach((el, i) => el.animate([{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 140 + i * 28, easing: EASE, fill: 'backwards' }));
+  $$('.steps button, .why li', box).forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateX(-18px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 120 + i * 90, easing: EASE, fill: 'backwards' }));
+  if ($('#step-panel', box)) showStep(step);
+  for (const el of $$('#meter-pay', box)) countUp(el, Number(el.textContent.replace('$', '')));
+}
+
+// A box is put away only once it is fully off the screen, so it can arrive again each time,
+// from below on the way down and from above on the way up.
+const arrivals = new IntersectionObserver((all) => all.forEach(({ target, isIntersecting, intersectionRatio, boundingClientRect: at }) => {
+  if (!isIntersecting) {
+    target.style.setProperty('--from', at.bottom <= 0 ? '-56px' : '56px');
+    target.classList.remove('in');
+  } else if (intersectionRatio >= 0.15 && !target.classList.contains('in')) {
+    target.classList.add('in');
+    if (!still()) arrive(target);
+  }
+}), { threshold: [0, 0.15] });
+
 // ---------- The whole lower page ----------
 
 export const drawPlay = (first, job) => drawMonth() + drawSteps() + drawLimit(first, job);
 
 /** Fill in the live values. Needed after the lower page is drawn. */
-export function fillPlay() { showMonth(); showStep(step, false); showLimit(); }
+export function fillPlay() {
+  showMonth();
+  showStep(step, false);
+  showLimit();
+  arrivals.disconnect(); // the old boxes are gone
+  $$(BOXES).forEach((box) => { box.classList.add('box'); arrivals.observe(box); });
+  arrivals.observe($('.bills')); // low in its box, so it waits until it is seen itself
+}
 
 /**
  * Starts the loops and listens for taps. Call once.
