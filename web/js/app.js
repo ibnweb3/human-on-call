@@ -2,6 +2,7 @@
 import { clock, connect, costSoFar, txLink, usd } from './stellar-client.js';
 import { CallAudio } from './webrtc.js';
 import { sampleId, shrink } from './photo.js';
+import { animate, bump, snapshot } from './motion.js';
 import { countWords } from './words.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -87,9 +88,25 @@ function messageList(viewer, messages, customer, { note = '', typing = false, wo
         ${m.photo ? `<img class="photo" src="${esc(m.photo)}" alt="Photo sent by ${esc(first)}">` : `<p class="bubble">${esc(m.text)}</p>`}
         ${foot ? `<time>${foot}</time>` : ''}</div></li>`;
   });
-  if (typing) lines.push(`<li class="other"><span class="pic">${face('assistant', 24)}</span><p class="bubble typing"><span class="sr">Writing</span><i></i><i></i><i></i></p></li>`);
+  if (typing) lines.push(`<li class="other is-typing"><span class="pic">${face(typing, 24, customer)}</span><p class="bubble typing"><span class="sr">Writing</span><i></i><i></i><i></i></p></li>`);
   if (note) lines.push(`<li class="event good">${esc(note)}</li>`);
   return `<ul class="chat" data-chat="${viewer}" tabindex="0" aria-label="Messages">${lines.join('')}</ul>`;
+}
+
+// Who is writing right now, as told by the server. Forgotten a moment after the last key.
+const TYPING_MS = 2500;
+const typingTimer = { customer: 0, expert: 0 };
+const typingNow = (who) => (typingTimer[who] ? who : false);
+function setTyping(who, on) {
+  clearTimeout(typingTimer[who]);
+  typingTimer[who] = on ? setTimeout(() => setTyping(who, false), TYPING_MS) : 0;
+  render();
+}
+let toldTyping = 0;
+function tellTyping(role) {
+  if (Date.now() - toldTyping < 1000 || !inCall(role === 'expert' ? state : mine)) return;
+  toldTyping = Date.now();
+  send(role === 'expert' ? 'expertTyping' : 'typing');
 }
 
 const composer = (role, ready, { photo = false, tally = false } = {}) => `
@@ -146,7 +163,7 @@ function drawCustomer() {
     const voice = !byWord(mine);
     const end = ends.customer;
     const live = phase === 'active';
-    const list = messageList('customer', mine.messages, chat.customer, { note: mine.cleared && config.company.action.event });
+    const list = messageList('customer', mine.messages, chat.customer, { typing: typingNow('expert'), note: mine.cleared && config.company.action.event });
     const pic = face('expert', 32);
     if (!voice) {
       return `${phoneHead(pic, esc(name), live ? '<i class="dot"></i>Free for you' : 'Ending…',
@@ -178,7 +195,7 @@ function drawCustomer() {
   }
   const fresh = !chat.messages.some((m) => m.from === 'customer');
   return `${botHead()}
-    ${messageList('customer', chat.messages, chat.customer, { typing: chat.thinking })}
+    ${messageList('customer', chat.messages, chat.customer, { typing: chat.thinking && 'assistant' })}
     ${fresh ? `<div class="chips">${config.company.suggestions.map((q) => `<button type="button" data-suggest="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
     ${chat.handoff && !chat.thinking ? `<div class="offer">
       ${face('expert', 36)}<div><b>${esc(name)}</b><span class="small muted">Free for you</span></div>
@@ -243,7 +260,7 @@ function drawLive() {
   return `<div class="desk">
     <section class="thread" aria-label="Conversation">
       <header class="person">${face('customer', 32, caller())}<div><b>${esc(state.ticket.customer)}</b><span class="small muted">${esc(state.ticket.summary || state.ticket.reason || 'Passed on by the assistant')}</span></div></header>
-      ${messageList('expert', state.messages, caller(), { note: state.cleared && config.company.action.event, words: byWord(state) })}
+      ${messageList('expert', state.messages, caller(), { typing: inCall(state) && typingNow('customer'), note: state.cleared && config.company.action.event, words: byWord(state) })}
       ${inCall(state) ? composer('expert', live, { tally: byWord(state) }) : ''}
     </section>
     <aside class="rail" aria-label="Your pay">${drawRail()}</aside>
@@ -388,12 +405,12 @@ function paint(sel, html) {
   const id = active?.id;
   const action = active?.dataset.action;
   const cursor = active?.matches('input:not([type=number])') ? [active.selectionStart, active.selectionEnd] : null;
+  const before = snapshot(el);
   el.innerHTML = html;
   const again = (id && document.getElementById(id)) || (action && $(`[data-action="${action}"]`, el));
   again?.focus({ preventScroll: true });
   if (cursor && again) again.setSelectionRange(...cursor);
-  const list = $('[data-chat]', el);
-  if (list) list.scrollTop = list.scrollHeight;
+  animate(el, before);
 }
 
 const currentView = () => {
@@ -422,6 +439,7 @@ function render() {
   tick();
 }
 
+let lastCost = '';
 function tick() {
   $('#phone-time').textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/ [AP]M/, '');
   drawTally();
@@ -429,7 +447,11 @@ function tick() {
     if (!inCall(s)) continue;
     const elapsed = elapsedNow(s);
     $$(`${where} [data-live="time"]`).forEach((el) => { el.textContent = clock(elapsed); });
-    $$(`${where} [data-live="cost"]`).forEach((el) => { el.textContent = usd(costSoFar(unitsNow(s), s.terms)); });
+    $$(`${where} [data-live="cost"]`).forEach((el) => {
+      const cost = usd(costSoFar(unitsNow(s), s.terms));
+      if (byWord(s) && lastCost && cost !== lastCost) bump(el);
+      lastCost = el.textContent = cost;
+    });
   }
 }
 setInterval(tick, 250);
@@ -505,6 +527,7 @@ const ANNOUNCE = {
 function onMessage(message) {
   const { type } = message;
   if (type === 'rtc') return ends[message.to]?.receive(message);
+  if (type === 'TYPING') return setTyping(message.from, true);
   if (type === 'CHAT') { ({ chat } = message); if (busy === 'ask') busy = null; return render(); }
   if (type === 'TREASURY') { ({ treasury } = message); return render(); }
   if (type === 'CAP_CHANGED') { if (busy === 'setCap') notice('Daily cap saved on Stellar.'); busy = null; return render(); }
@@ -527,7 +550,13 @@ function onMessage(message) {
   }
   if (type === 'INCOMING_CALL') expertTab = 'live';
   const call = state?.ticket ? state : mine;
+  if (type === 'MESSAGE') {
+    const { from } = call.messages.at(-1);
+    clearTimeout(typingTimer[from]);
+    typingTimer[from] = 0;
+  }
   if (type === 'CALL_ACCEPTED') {
+    lastCost = '';
     drafts.customer = '';
     if (call.ticket.mode === 'call') startAudio();
   }
@@ -638,7 +667,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('input', (e) => {
   const role = e.target.closest('[data-composer]')?.dataset.composer;
-  if (role) drafts[role] = e.target.value;
+  if (role) { drafts[role] = e.target.value; if (drafts[role].trim()) tellTyping(role); }
   if (role === 'expert') drawTally();
 });
 
@@ -654,6 +683,7 @@ document.addEventListener('submit', (e) => {
   const type = role === 'expert' ? 'reply' : inCall(mine) ? 'say' : 'ask';
   if (!send(type, { text: drafts[role] })) return notice('Not connected to the server. Trying again now.');
   drafts[role] = '';
+  toldTyping = 0;
   render();
 });
 

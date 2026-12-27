@@ -126,7 +126,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 24px 64px; }
 .typing i { width: 6px; height: 6px; border-radius: 50%; background: #8f8d85; animation: typing 1.2s infinite; }
 .typing i:nth-of-type(2) { animation-delay: .15s; }
 .typing i:nth-of-type(3) { animation-delay: .3s; }
-@keyframes typing { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
+@keyframes typing { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-4px); } }
 .composer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; }
 .composer input { flex: 1; width: 0; min-height: 34px; padding: 6px 13px; border: 1px solid var(--line-strong); border-radius: 17px; }
 .round { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--theirs); }
@@ -191,6 +191,9 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 24px 64px; }
 .btn.plain { border-color: transparent; background: none; font-weight: 400; }
 .btn.small { min-height: 30px; padding: 3px 13px; border-radius: 15px; font-size: 13px; }
 .btn svg { flex: none; }
+:is(.btn, .round, .chips button, .key span) { transition: transform .12s; }
+:is(.btn, .round, .chips button):active:not(:disabled), .key:active:enabled span { transform: scale(.94); }
+.rail .big { transform-origin: 0 50%; }
 input { width: 100%; min-width: 0; min-height: 36px; padding: 6px 11px; border: 1px solid #a5a299; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
 label { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
@@ -288,4 +291,4 @@ body[data-view="company"] .hero { display: none; }
   [data-view="customer"] .phone::before, [data-view="customer"] .phone::after { content: none; }
   [data-view="customer"] .phone-in { border-radius: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .calling, .typing i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .calling, .typing i { animation: none; } * { transition: none !important; } }

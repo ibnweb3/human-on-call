@@ -51,6 +51,7 @@ const chatFor = ({ messages, thinking, handoff, customer }) => ({ messages, thin
 
 const assistant = makeAssistant({ company, env });
 const chats = new Chats({
+  pauseMs: 700, // instant answers read as a glitch
   company,
   assistant,
   notify: (chat) => sockets().filter((c) => c.session === chat.session).forEach((c) => send(c, { type: 'CHAT', chat: chatFor(chat) })),
@@ -156,6 +157,12 @@ function cancelPaging(session) {
 const audioEnd = { customer: null, expert: null };
 const sameText = (a, b) => timingSafeEqual(...[a, b].map((t) => createHash('sha256').update(String(t ?? '')).digest()));
 
+/** Tell the other side that someone is writing. Never what they are writing. */
+function showTyping(session, from) {
+  if (desk.call.phase !== 'active') return;
+  sockets().filter((c) => (from === 'expert' ? c.session === session : c.staff)).forEach((c) => send(c, { type: 'TYPING', from }));
+}
+
 const forVisitor = {
   async ask({ session }, { text }) { await chats.ask(session, text); },
   async handOver({ session }, { reason, messages }) { chats.handOver(session, { reason, messages }); },
@@ -166,6 +173,7 @@ const forCaller = {
   async cancel() { desk.cancel(); },
   async hangUp() { await desk.end('customer'); },
   async say(_ws, { text, photo }) { desk.say('customer', { text, photo }); },
+  async typing(ws) { showTyping(ws.session, 'customer'); },
   async dispute() { await desk.dispute(); },
   async reset() { desk.reset(); },
 };
@@ -174,6 +182,7 @@ const forStaff = {
   async decline() { desk.cancel('CALL_DECLINED'); },
   async settle() { await desk.end('expert'); },
   async reply(_ws, { text }) { desk.say('expert', { text }); },
+  async expertTyping() { showTyping(desk.call.ticket?.session, 'expert'); },
   async approve() { desk.approve(); },
   async setCap(_ws, { cap }) {
     const value = Number(cap);

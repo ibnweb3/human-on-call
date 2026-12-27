@@ -5,11 +5,12 @@ const MAX_CHATS = 2000;
 const MAX_QUESTIONS = 40;
 const IDLE_MS = 2 * 60 * 60 * 1000;
 
+const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const clean = (value, max) => String(value ?? '').trim().slice(0, max);
 
 export class Chats {
-  constructor({ company, assistant, notify, now = Date.now }) {
-    Object.assign(this, { company, assistant, notify, now });
+  constructor({ company, assistant, notify, now = Date.now, pauseMs = 0 }) {
+    Object.assign(this, { company, assistant, notify, now, pauseMs });
     this.all = new Map();
   }
 
@@ -45,7 +46,7 @@ export class Chats {
     if (++chat.questions > MAX_QUESTIONS) throw new Error('This chat is too long for the assistant. Ask for a specialist instead.');
     chat.thinking = true;
     this.#add(chat, 'customer', question);
-    const { reply, handoff, reason } = await this.assistant(chat);
+    const { reply, handoff, reason } = (await Promise.all([this.assistant(chat), pause(this.pauseMs)]))[0];
     chat.thinking = false;
     if (handoff) chat.handoff = { reason };
     this.#add(chat, 'assistant', reply);
