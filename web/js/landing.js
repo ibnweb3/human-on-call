@@ -7,6 +7,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const EASE = 'cubic-bezier(.2, .8, .2, 1)';
+const SPRING = 'cubic-bezier(.2, 1.4, .4, 1)';
 const DOLLARS = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const count = (n, thing) => `${n} ${thing}${n === 1 ? '' : 's'}`;
 
@@ -151,9 +152,7 @@ const STEPS = [
     <div class="week" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i>${i + 1}</i>`).join('')}</div>
     <p class="lead-line">Seven days later, Bisi collects the money without asking anyone.</p>`],
 ];
-const STEP_MS = 6000;
 let step = 0;
-let stepsOnTheirOwn = true; // until someone picks a step
 
 const drawSteps = () => `<section class="play gold" aria-labelledby="steps-title">
   <div><h2 id="steps-title">How the month works</h2>
@@ -174,7 +173,7 @@ function showStep(i, moving = true) {
   panel.innerHTML = STEPS[i][2]();
   text('#step-from', i < 3 ? 'From our own test run on this site, with test money.' : 'This is a rule in the contract. Our test run was paid before it was needed.');
   if (!moving || still()) return;
-  [...panel.children].forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: n * 60, easing: EASE, fill: 'backwards' }));
+  [...panel.children].forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: n * 80, easing: SPRING, fill: 'backwards' }));
   const each = (sel, frames, options) => $$(sel, panel).forEach((el, n) => el.animate(frames, { easing: EASE, fill: 'backwards', ...options, delay: options.delay + n * (options.gap ?? 0) }));
   each('.week i', [{ background: '#fff9ec', color: '#171716', transform: 'rotateX(80deg)' }, { transform: 'none' }], { duration: 260, delay: 250, gap: 170 });
   each('.coin', [{ transform: 'translateY(-190px)', opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'none' }], { duration: 480, delay: 150, gap: 65, easing: 'cubic-bezier(.5, 0, .8, 1.2)' });
@@ -249,7 +248,6 @@ function showLimit() {
 // Each part starts when it is seen itself, because a card can be taller than the screen.
 const springIn = (sel, from, { duration, delay, gap }) => (box) => $$(sel, box).forEach((el, i) =>
   el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration, delay: delay + i * gap, easing: SPRING, fill: 'backwards' }));
-const SPRING = 'cubic-bezier(.2, 1.4, .4, 1)';
 const recount = (sel) => { const el = $(sel); countUp(el, Number(el.textContent.replace(/[$,]/g, ''))); };
 const PARTS = {
   '.days': springIn('button', 'scale(.3)', { duration: 380, delay: 80, gap: 30 }),
@@ -322,7 +320,7 @@ export function startLanding({ tryQuestion, canType, onLanding }) {
     if (what === 'play') return playMonth();
     if (what === 'clear') { clearTimeout(playing); month.fill(0); return showMonth(); }
     const picked = hit('step');
-    if (picked !== undefined) { stepsOnTheirOwn = false; return showStep(Number(picked)); }
+    if (picked !== undefined) return showStep(Number(picked));
     const question = hit('try');
     if (question) return tryQuestion(question);
     const pause = e.target.closest('[data-pause]');
@@ -361,12 +359,11 @@ export function startLanding({ tryQuestion, canType, onLanding }) {
     next.animate([{ opacity: 0, transform: 'translateY(70%)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: EASE });
   }, 2600);
 
-  setInterval(() => {
-    const list = $('.steps');
-    if (!stepsOnTheirOwn || still() || !onLanding() || !seen.has('more') || !list || list.closest('.play').matches(':hover, :focus-within')) return;
-    const box = list.getBoundingClientRect();
-    if (box.bottom > 0 && box.top < innerHeight) showStep((step + 1) % STEPS.length);
-  }, STEP_MS);
+  // The line beside the open step fills up (see "fill" in the styles). When it is full, the next step
+  // opens, round and round. The styles also decide when the line waits.
+  document.addEventListener('animationend', (e) => {
+    if (e.animationName === 'fill') showStep((step + 1) % STEPS.length);
+  });
 
   // The phone's empty message box types out example problems until the visitor writes one.
   const typed = QUESTIONS.filter(([q, who]) => who === 'person' && q.length < 24).map(([q]) => q);
