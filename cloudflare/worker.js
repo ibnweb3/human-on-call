@@ -7,7 +7,9 @@ import { openApp } from '../server/app.js';
 import { useStore } from '../server/files.js';
 import sample from '../company.json';
 
-const PORT = 8080; // only a name for the app inside this object
+// Only a name for the app inside this object. After a sleep, Cloudflare may start a new object next
+// to what is left of the old one, so every start needs a new number.
+let nextPort = 8080;
 const CHECK_MS = 60_000;
 
 /** One outside request, in a job of its own. */
@@ -25,18 +27,20 @@ export class Desk extends DurableObject {
       write: (name, text) => kv.put(name, text),
       list: (within) => [...kv.list({ prefix: `${within}/` })].map(([name]) => name.slice(within.length + 1)),
     });
+    this.port = nextPort;
+    nextPort += 1;
     this.desk = openApp({
       env, sample,
       widget: () => env.ASSETS.fetch('http://files/widget.js').then((res) => res.text()),
-      endpoint: `http://localhost:${PORT}/api/ai-escalate`,
-      reach: (...args) => handleAsNodeRequest(PORT, new Request(...args)),
+      endpoint: `http://localhost:${this.port}/api/ai-escalate`,
+      reach: (...args) => handleAsNodeRequest(this.port, new Request(...args)),
     });
-    this.desk.app.listen(PORT);
+    this.desk.app.listen(this.port);
     this.desk.keepReady();
   }
 
   async fetch(request) {
-    if (request.headers.get('Upgrade') !== 'websocket') return handleAsNodeRequest(PORT, request);
+    if (request.headers.get('Upgrade') !== 'websocket') return handleAsNodeRequest(this.port, request);
     const [theirs, socket] = Object.values(new WebSocketPair());
     socket.accept();
     const { message, close } = this.desk.connect({
