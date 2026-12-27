@@ -117,11 +117,12 @@ export async function view(contractId, method, ...args) {
   return scValToNative(sim.result.retval);
 }
 
-// A relayer account can only send one transaction at a time (sequence numbers), so queue them.
-let queue = Promise.resolve();
-const inOrder = (job) => {
-  const run = queue.then(job);
-  queue = run.catch(() => {});
+// A relayer account can only send one transaction at a time (sequence numbers), so each has its
+// own queue. Companies have their own relayers, so they never wait for each other.
+const queues = new WeakMap();
+const inOrder = (relayer, job) => {
+  const run = (queues.get(relayer) ?? Promise.resolve()).then(job);
+  queues.set(relayer, run.catch(() => {}));
   return run;
 };
 
@@ -168,7 +169,7 @@ async function prepare({ relayer, signers = [], contractId, method, args }, vali
   return rpc.assembleTransaction(tx, sim).build();
 }
 
-export const invoke = (call) => inOrder(async () => send(await prepare(call, 120), call.relayer));
+export const invoke = (call) => inOrder(call.relayer, async () => send(await prepare(call, 120), call.relayer));
 
 /**
  * Start preparing a call now and send it later with the returned function. If the prepared
@@ -176,17 +177,18 @@ export const invoke = (call) => inOrder(async () => send(await prepare(call, 120
  * so nothing can be sent twice.
  */
 function invokeLater(call) {
-  const ready = inOrder(() => prepare(call, 300)).catch(() => null);
-  return () => inOrder(async () => {
-    const tx = await ready;
-    if (tx) {
+  const ready = inOrder(call.relayer, () => prepare(call, 300)).catch(() => null);
+  return () => inOrder(call.relayer, async () => {
+    let tx = await ready;
+    // Two companies starting at the same moment aim for the same case number, and one is refused.
+    for (let tries = 3; tries; tries -= 1) {
       try {
-        return await send(tx, call.relayer);
+        return await send(tx ?? await prepare(call, 120), call.relayer);
       } catch (e) {
-        if (!e.refused) throw e;
+        if (!e.refused || tries === 1) throw e;
+        tx = null;
       }
     }
-    return send(await prepare(call, 120), call.relayer);
   });
 }
 

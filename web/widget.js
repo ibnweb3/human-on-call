@@ -1,6 +1,6 @@
 // Human on Call widget. Add it to any page:
-//   <script src="https://YOUR-SERVER/widget.js" data-name="Customer name" data-reference="Ticket id" async></script>
-// Optional: data-label, data-color.
+//   <script src="https://YOUR-SERVER/widget.js?c=YOUR-ID" async></script>
+// Copy yours from the setup page. Optional, for a signed-in customer: data-name, data-reference.
 //
 // From your own code:
 //   HumanOnCall.open()
@@ -10,7 +10,8 @@
   const script = document.currentScript;
   if (!script || window.HumanOnCall) return;
   const server = new URL(script.src).origin;
-  const { name, reference, label = 'Chat with us', color } = script.dataset;
+  const SPACE = {}; // the server fills in this company's ID, button text and color
+  const { name, reference, label = SPACE.label ?? 'Need help?', color = SPACE.color } = script.dataset;
   let customer = { name, reference };
   let frame = null;
   let ready = false;
@@ -48,7 +49,7 @@
   function open() {
     if (!frame) {
       frame = document.createElement('iframe');
-      frame.src = `${server}/widget`;
+      frame.src = `${server}/widget${SPACE.id ? `?c=${SPACE.id}` : ''}`;
       frame.title = label;
       frame.allow = 'microphone; autoplay';
       panel.append(frame);

@@ -22,17 +22,22 @@ The questions your AI can't answer are the ones your product should. The same pa
 
 ![What to fix: problems by how often they come up, with customers' words next to the expert's note](docs/img/what-to-fix.png)
 
-## Add it to your site
+## Add it to any site
 
-```html
-<script src="https://YOUR-SERVER/widget.js" data-name="Customer name" data-reference="Ticket id" async></script>
-```
+![The setup page: the company's answers and problems on the left, the line to paste and "Connected" on the right](docs/img/setup.png)
 
-A chat button appears. Then:
+Open **Add it to your site** (`/#setup`). There are no files to edit:
 
-1. Edit [company.json](company.json): your name, help answers, and the kinds of problem that need a person, each with its steps and its limit in words and seconds.
-2. Connect your AI in `.env`: `AI_API_KEY` with a Groq key is enough. Any other OpenAI-compatible model or your own bot works too.
-3. Open `https://YOUR-SERVER/#company` to set the rate. Your expert keeps `https://YOUR-SERVER/#expert` open and accepts it.
+1. **Say what you do.** Your company name, the questions the AI can answer, the problems that need a person with a limit for each, and who your expert is.
+2. **Paste one line** before `</body>`. The page has notes for WordPress, Shopify, Wix, Webflow, Squarespace and React.
+
+   ```html
+   <script src="https://YOUR-SERVER/widget.js?c=YOUR-ID" async></script>
+   ```
+3. **Open your site.** The setup page turns green and names the site it's connected to.
+4. **Send your expert their private link.** Customers reach them there.
+
+Change an answer, a limit or the button later and your site follows. The line stays the same.
 
 Already have an AI chat on your page? Keep it, and hand over from your own code:
 
@@ -70,7 +75,7 @@ You play both sides under **Try it live**:
 
 In the demo you can approve at any time, without waiting for the month to end.
 
-Then open http://localhost:3000/example.html to see the widget on a sample company page, with a ticket already on hold.
+To try it on a site of your own, use **Add it to your site**. Or open http://localhost:3000/example.html to see the widget on a sample company page, with a ticket already on hold.
 
 In **Settings**, set the assistant's daily cap to $1 and ask for David again. The contract refuses, and he is never called.
 
@@ -95,8 +100,8 @@ No browser? `npm run demo` makes one real chat and one real call, approves both 
 
 | Live | Mocked |
 |---|---|
-| Widget on any website, with a private chat per visitor | The company, the customer and the ticket. The one-click fixes, such as releasing a transfer, only update this app |
-| Chat with photos, which can become a voice call (WebRTC) | Matching: there is one specialist, David |
+| Setup page and widget for any website. Each company has its own answers, expert, payments and private links | The company, the customer and the ticket. The one-click fixes, such as releasing a transfer, only update this app |
+| Chat with photos, which can become a voice call (WebRTC) | Matching: each company has one expert |
 | Escrow for calls (per second, timed by the ledger clock) and chats (per word, count signed by both sides) | Without a bot or model connected, answers come from keyword matching, not an AI model |
 | Rate agreement signed by both sides, and one monthly payment for many cases | |
 | Hold, give back, and collect after the review time | |
@@ -118,17 +123,18 @@ Amara, David and Sample Pay are a scenario, and the portraits are AI-generated.
 
 ## Limits
 
-- One specialist, so one call or chat at a time. Others are told to try again.
+- Each company has one expert, so one call or chat at a time. Others are told to try again.
 - The amount grows on screen, but USDC moves when a case starts, when it ends and when it's approved.
 - The ledger clock moves in steps of about five seconds, so a call can be billed a few seconds past the click.
 - If a held case is never agreed, its money stays locked. There is no outside judge.
 - An expert can still pad a chat or call up to its limit. The limit and the customer's answer make that costly to hide, not impossible.
 - The per-problem limits are set by the server when it locks the deposit. The contract enforces the deposit, the agreed rate and the daily cap.
 - In this demo one server holds every signing key, so the signatures only protect the two sides once each holds its own.
-- Set `OWNER_KEY`, `STAFF_KEY` and `ALLOWED_SITES` before putting it online. Without them, anyone can open the expert's page or approve pay.
+- There are no accounts yet. Whoever has a private link can use that page, and a lost link can't be replaced.
+- All companies share one test treasury and one contract. Each has its own expert account, AI wallet and daily cap.
 - `data-name` and `data-reference` come from the page, so treat them as labels, not proof of who someone is.
-- Conversations that reach an expert are saved on the server for the review, without photos. The customer is told. Nothing deletes them yet. Demo keys sit in `.env`.
-- Problems are grouped by the kinds you list in `company.json`. The page doesn't read the chats for you.
+- Conversations that reach an expert are saved on the server for the review, without photos. The customer is told. Nothing deletes them yet. Demo keys sit in `.env` and `server/.data`.
+- Problems are grouped by the kinds you list on the setup page. The page doesn't read the chats for you.
 - A "no" from the customer records the case on chain for review. The company can then hold that case before paying.
 - Audio uses a public STUN server only, so some strict company networks will block it.
 - Testnet only. The contract has not been audited.

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { Address, Asset, BASE_FEE, Keypair, Operation, rpc } from '@stellar/stellar-sdk';
 import { loadEnv, saveEnv } from './env.js';
+import { DAILY_CAP, FIRST_RATE } from './kits.js';
 import {
   arg, buildTx, escrow, explorer, HORIZON_URL, invoke, send, server, toUnits, txContext, USDC, USDC_CONTRACT, usdcBalance,
 } from './stellar.js';
@@ -14,8 +15,6 @@ const ROLES = ['TREASURY', 'SUPPORT', 'BOT', 'DAVID', 'RELAYER'];
 const SWAP_XLM = '2000';
 const TREASURY_MIN_USDC = 30;
 const BOT_USDC = '5';
-const LIMIT = { cap: 50 };
-const FIRST_RATE = 100; // dollars an hour. The company can offer a new one from its page
 const ALLOWANCE = 5000;
 const ALLOWANCE_LEDGERS = 500_000; // about 29 days
 
@@ -99,8 +98,8 @@ export async function setup(log = console.log) {
         .catch((e) => { if (e.code !== 1) throw e; });
       await app.offerRate(FIRST_RATE);
       await app.acceptRate(FIRST_RATE);
-      await app.setLimit('support', LIMIT);
-      await app.setLimit('bot', LIMIT);
+      await app.setLimit('support', { cap: 500 }); // shared by every company, as a fallback
+      await app.setLimit('bot', { cap: DAILY_CAP });
     }
     const { sequence } = await server.getLatestLedger();
     await treasury(USDC_CONTRACT, 'approve', arg.address(app.address.treasury), arg.address(env.CONTRACT_ID),

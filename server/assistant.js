@@ -2,6 +2,8 @@
 //   BOT_URL      your own bot: we POST the chat and it answers { reply, handoff, reason, case }
 //   AI_API_KEY   a Groq key works alone. For any other OpenAI-compatible model, set AI_BASE_URL and AI_MODEL too
 //   neither      a small built-in helper that matches keywords in company.json. Not an AI model.
+import { stem, wordsIn } from './company.js';
+
 const TIMEOUT_MS = 15_000;
 const GROQ = { url: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' };
 
@@ -70,13 +72,14 @@ Reply with JSON only: {"reply": string, "handoff": boolean, "reason": string, "c
 /** The built-in helper: a known problem or a request for a person goes to the specialist, the rest is answered. */
 export function matchCase({ articles, cases, handoff }, messages) {
   const text = messages.at(-1).text.toLowerCase().replaceAll('\u2019', "'");
-  const words = new Set(text.match(/[a-z]+/g));
-  const hits = (keywords) => keywords.filter((k) => words.has(k)).length;
-  const known = cases.find((c) => hits(c.keywords) || c.phrases?.some((p) => text.includes(p)));
-  if (known) return { reply: known.reply, handoff: true, reason: known.title, case: known.id };
+  const words = new Set(wordsIn(text).map(stem));
+  const hits = (keywords) => keywords.filter((k) => words.has(stem(k))).length;
+  const most = (list, score) => list.map((item) => ({ item, score: score(item) })).sort((a, b) => b.score - a.score)[0] ?? { score: 0 };
+  const known = most(cases, (c) => hits(c.keywords) + 2 * (c.phrases ?? []).filter((p) => text.includes(p)).length);
+  const best = most(articles, (a) => hits(a.keywords));
+  if (known.score && known.score >= best.score) return { reply: known.item.reply, handoff: true, reason: known.item.title, case: known.item.id };
   if (messages.at(-2)?.text === handoff.personReply) return { reply: handoff.reply, handoff: true, reason: messages.at(-1).text, case: 'other' };
   if (hits(handoff.personKeywords)) return { reply: handoff.personReply, handoff: false };
-  const best = articles.map((a) => ({ ...a, score: hits(a.keywords) })).sort((a, b) => b.score - a.score)[0];
-  if (best?.score) return { reply: best.answer, handoff: false };
+  if (best.score) return { reply: best.item.answer, handoff: false };
   return { reply: handoff.unsure, handoff: true, reason: messages.at(-1).text, case: 'other' };
 }

@@ -16,6 +16,16 @@ export class Chats {
     this.all = new Map();
   }
 
+  /** The company changed its settings. Chats nobody has written in yet get the new greeting. */
+  use(company) {
+    this.company = company;
+    for (const chat of this.all.values()) {
+      if (chat.messages.length > 1) continue;
+      chat.messages[0].text = company.greeting;
+      this.notify(chat);
+    }
+  }
+
   /** Opens or resumes a chat. `who` comes from the website, so treat it as a label, not as proof. */
   join(session, who = {}) {
     if (!SESSION.test(session)) throw new Error('Unknown visitor.');

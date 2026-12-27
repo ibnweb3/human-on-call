@@ -32,6 +32,20 @@
     <aside>This is a made-up company page. The chat button is the Human on Call widget, added with one script tag.
       <a href="/#expert" target="_blank" rel="noopener">Open the expert’s side</a> first, so someone is there to answer.</aside>
   </main>
-  <script src="/widget.js" data-name="Amara Okafor" data-reference="TX-8841" data-label="Need help?" data-color="#123a5e" async></script>
+  <script>
+    // From the setup page, this shows your own company instead of the sample one.
+    const own = new URLSearchParams(location.search).get('name');
+    if (own) {
+      document.title = `${own}: test page`;
+      document.querySelector('header').textContent = own;
+      document.querySelector('h1').textContent = 'This stands in for your website';
+      document.querySelector('dl').remove();
+      document.querySelector('aside').firstChild.textContent = 'The chat button is your own Human on Call. ';
+    }
+    const line = document.createElement('script');
+    line.src = '/widget.js';
+    if (!own) Object.assign(line.dataset, { name: 'Amara Okafor', reference: 'TX-8841', color: '#123a5e' });
+    document.body.append(line);
+  </script>
 </body>
 </html>

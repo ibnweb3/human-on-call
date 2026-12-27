@@ -5,10 +5,11 @@ import { CallAudio } from './webrtc.js';
 import { sampleId, shrink } from './photo.js';
 import { animate, bump, snapshot } from './motion.js';
 import { countWords } from './words.js';
+import { addRow, drawForm, fillFields, loadSetup, PLACES, removeRow, setField, setupForm } from './setup.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
-const VIEWS = ['customer', 'expert', 'company'];
+const VIEWS = ['customer', 'expert', 'company', 'setup'];
 const WIDGET = location.pathname === '/widget';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -67,7 +68,9 @@ const icon = (name, size = 16) =>
   `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const face = (who, size, customer) => {
-  if (who === 'expert') return `<img class="face" src="img/${size > 30 ? 'david-large' : 'david'}.jpg" width="${size}" height="${size}" alt="${esc(expertName())}">`;
+  const { photo } = config.company.expert;
+  if (who === 'expert' && !photo) customer = { name: expertName() };
+  else if (who === 'expert') return `<img class="face" src="img/${esc(photo)}${size > 30 ? '-large' : ''}.jpg" width="${size}" height="${size}" alt="${esc(expertName())}">`;
   if (who === 'assistant') return `<span class="bot">${icon('bot', 18)}</span>`;
   if (customer.photo) return `<img class="face" src="${esc(customer.photo)}" width="${size}" height="${size}" alt="${esc(customer.name)}">`;
   return `<span class="face letter" style="width:${size}px;height:${size}px;font-size:${size * 0.42}px" aria-hidden="true">${esc(customer.name[0]?.toUpperCase())}</span>`;
@@ -378,11 +381,8 @@ function drawPayouts() {
     allCases().map((c) => `<tr><td>${when(c)}</td><td>${esc(c.case)}</td><td class="r">${usd(c.earned)}</td><td>${payState(c)}</td></tr>`), 'Nothing earned yet.')}`;
 }
 
-const drawLock = () => `<header class="site-head"><p class="brand">${icon('chat', 21)}Human on Call</p></header>
-  <div class="body"><form class="card" id="lock-form"><div class="row stack">
-    <h1>${currentView() === 'company' ? 'Company' : 'Staff'} sign-in</h1>
-    <div><label for="staff-key">Password</label><input id="staff-key" type="password" autocomplete="current-password" required></div>
-    <button class="btn main">Sign in</button></div></form></div>`;
+const drawLock = () => `<div class="empty"><h2>This page is private</h2>
+  <p class="muted">Open it with the private link ${currentView() === 'expert' ? `${esc(config.company.name)} sent you` : 'from your setup page'}.</p></div>`;
 
 const drawTabs = (kind, tabs, current, label) => `<div class="tabs" role="tablist" aria-label="${label}">${tabs.map(([id, text]) =>
   `<button role="tab" id="${kind}-${id}" data-${kind}="${id}" aria-selected="${id === current}" tabindex="${id === current ? 0 : -1}" class="num">${text}</button>`).join('')}</div>`;
@@ -405,13 +405,9 @@ const capMeter = (name, l) => `
     <div class="meter" role="meter" aria-label="${name}, used today" aria-valuemin="0" aria-valuemax="${l.cap}" aria-valuenow="${l.spent}"><i style="width:${l.cap ? Math.min(l.spent / l.cap, 1) * 100 : 0}%"></i></div>
     <p class="small muted num">${usd(l.spent)} of ${usd(l.cap)} used today</p></div>`;
 
-const snippet = () => `<script src="${location.origin}/widget.js" data-name="Customer name" data-reference="Ticket id" async></script>`;
-const drawInstall = () => `<div class="card wide" ><h2 class="card-title">Add it to your website</h2><div class="row stack">
-  <p>Paste this line before <code>&lt;/body&gt;</code> on any page. Edit <code>company.json</code> to change the name, the help answers and when to hand over.</p>
-  <pre tabindex="0"><code>${esc(snippet())}</code></pre>
-  <p>${button('copy', 'Copy the line', 'main')} <a class="btn" href="/example.html" target="_blank" rel="noopener">See it on a sample website</a></p>
-  <p class="small muted">${{ 'built-in': 'Answers now come from simple keyword matching, not an AI model. Connect your own bot or model in .env.', bot: 'Answers come from your own bot.', model: 'Answers come from the AI model you connected.' }[config.assistant]}</p>
-</div></div>`;
+/** The one line to paste. Everything else is changed on the setup page, never on the website. */
+const snippet = () => `<script src="${location.origin}/widget.js?c=${config.id}" async></script>`;
+const privateLink = (view, key) => `${location.origin}/#${view}/${config.id}/${key}`;
 
 /** The most each kind of problem can cost at this rate, next to what it usually costs, so slow work stands out. */
 function drawLimits() {
@@ -424,7 +420,7 @@ function drawLimits() {
     config.company.cases.map(({ title, maxWords, maxCallSecs }) => `<tr><td>${esc(title)}</td>
       <td class="r">${usd(limitOf('word', maxWords))}</td><td class="r">${usual(title, 'chat')}</td>
       <td class="r">${usd(limitOf('second', maxCallSecs))}</td><td class="r">${usual(title, 'call')}</td></tr>`))}
-    <p class="small muted under">Limits are set in words and seconds in <code>company.json</code>, so they follow the rate. Only that much is ever locked for a case.</p>`;
+    <p class="small muted under">Limits are set in words and minutes on the <a href="#setup">setup page</a>, so they follow the rate. Only that much is ever locked for a case.</p>`;
 }
 
 /** One case on the review page: what happened, whether it helped, and what it costs. */
@@ -504,18 +500,48 @@ function drawSettings() {
   return `<div class="duo">
       ${drawRate()}
       <div class="card"><h2 class="card-title">Budget</h2><div class="row stack">
-        <p class="big num">${usd(balance)}</p>
-        <p class="small muted">Test USDC on Stellar Testnet. <a href="${esc(config.contractUrl)}" target="_blank" rel="noopener">View the contract</a></p>
+        <p class="big num">${balance === null ? '…' : usd(balance)}</p>
+        <p class="small muted">Shared test USDC on Stellar Testnet. <a href="${esc(config.contractUrl)}" target="_blank" rel="noopener">View the contract</a></p>
         <form class="cap-form" id="cap-form">
           <div><label for="cap">AI assistant daily cap ($)</label>
-          <input id="cap" type="number" inputmode="decimal" min="0" max="5000" step="0.01" required value="${limits.bot.cap}"></div>
+          <input id="cap" type="number" inputmode="decimal" min="0" max="500" step="0.01" required value="${limits.bot.cap}"></div>
           <button class="btn" ${busy ? 'disabled' : ''}>${busy === 'setCap' ? 'Saving…' : 'Save cap'}</button>
         </form>
-        ${capMeter('AI assistant', limits.bot)}${limits.support.spent ? capMeter('Support desk', limits.support) : ''}
-        <p class="small muted">An open case counts its full limit until it ends. The support desk pays only if the assistant’s x402 payment fails.</p></div></div>
+        ${capMeter('AI assistant', limits.bot)}
+        <p class="small muted">An open case counts its full limit until it ends.</p></div></div>
     </div>
     ${drawLimits()}
-    ${drawInstall()}`;
+    <p><a class="btn" href="#setup">Change the answers, problems or button</a></p>`;
+}
+
+// ---------- Setup: add it to any site ----------
+
+let saveState = ''; // '', 'saving' or 'saved'
+const ago = (ms) => (Date.now() - ms < 90_000 ? 'just now' : stamp(ms));
+
+/** The line, what to do with it, and whether a website is using it yet. */
+function drawSetupSide() {
+  const { setup, site, staffKey: expertKey } = config;
+  if (!setup) {
+    return `<div class="card"><h2 class="card-title">Your line</h2><div class="row stack"><p>Enter your company name and your line appears here.</p>
+      <p class="small muted">It works on any website you can edit.</p></div></div>`;
+  }
+  const first = esc(expertFirst());
+  return `<div class="card"><h2 class="card-title">Paste this line on your site</h2><div class="row stack">
+      <pre tabindex="0" class="line"><code>${esc(snippet())}</code></pre>
+      ${button('copy', 'Copy the line', 'main', 'data-copy="line"')}
+      <p class="status ${site ? 'on' : ''}" role="status"><i class="dot"></i>${site ? `<b>Connected to ${esc(site.host)}</b><span class="small muted">Last opened ${ago(site.at)}</span>` : '<b>Waiting for your site</b><span class="small muted">Open your page after you paste the line. This turns green.</span>'}</p>
+      <div class="places">${PLACES.map(([name, how]) => `<details name="places"><summary>${name}</summary><p class="small">${how}</p></details>`).join('')}</div>
+    </div></div>
+    <div class="card"><h2 class="card-title">Send this to ${first}</h2><div class="row stack">
+      <p>It opens the inbox where customers arrive. Keep it private.</p>
+      ${button('copy', 'Copy the private link', '', 'data-copy="expert"')} <a class="btn" href="${esc(privateLink('expert', expertKey))}" target="_blank" rel="noopener">Open the inbox</a>
+      <p class="small muted">${first} has to have it open for customers to get through.</p></div></div>
+    <div class="card"><h2 class="card-title">Try it before you paste it</h2><div class="row stack">
+      <p>Open the inbox, then ask for help on a test page as a customer would.</p>
+      <a class="btn" href="/example.html?name=${encodeURIComponent(setup.name)}" target="_blank" rel="noopener">Open a test page</a></div></div>
+    <p class="small muted under">${{ saving: 'Saving…', saved: 'Saved. Your site uses the new settings the next time it opens.' }[saveState] ?? 'Changes save by themselves.'}
+      ${button('copy', 'Copy the link back to this page', 'plain small', 'data-copy="owner"')}</p>`;
 }
 
 function drawCompany() {
@@ -527,7 +553,7 @@ function drawCompany() {
 }
 
 const drawTop = () => `<a class="brand" href="#">${icon('chat', 20)}Human on Call</a>
-  <nav>${currentView() === 'both' ? '' : '<a href="#">Try it live</a>'}<a href="/example.html" target="_blank" rel="noopener">Sample website</a><a href="#company">Founder’s page</a></nav>`;
+  <nav>${currentView() === 'both' ? '' : '<a href="#">Try it live</a>'}<a href="#setup">Add it to your site</a><a href="#company">Founder’s page</a></nav>`;
 
 /** One line that says what to do next, because the person trying it plays both sides. */
 function drawGuide() {
@@ -575,8 +601,11 @@ const drawMore = () => `
     <p><b>The customer says if it was solved.</b> You see that, and the whole conversation, before you pay.</p></div>
   <div class="why"><h2>Every case shows you what to fix</h2>
     <p>The questions your AI can’t answer are the ones your product should. Your page groups them by problem, with your customers’ own words and your expert’s note on what caused it. <a href="#company" data-ctab="fix">See what to fix</a></p></div>
-  <div><h2>Add it to your website</h2><pre tabindex="0"><code>${esc(snippet())}</code></pre>
-  <p>${button('copy', 'Copy the line', 'main')} <a class="btn" href="#company" data-ctab="settings">Set your rate</a></p>
+  <div class="why"><h2>Add it to any site in three steps</h2><ol>
+    <li><b>Say what you do.</b> Your name, the questions the AI can answer, and the problems that need a person.</li>
+    <li><b>Paste one line.</b> It works on any website you can edit, and the page tells you when it’s connected.</li>
+    <li><b>Send your expert their link.</b> Customers reach them when the AI is stuck.</li></ol>
+  <p><a class="btn main" href="#setup">Add it to your site</a> <a class="btn" href="/example.html" target="_blank" rel="noopener">See it on a sample website</a></p>
   <p class="small muted">Payments here are real transactions on Stellar’s test network, using test USDC.</p></div>`;
 
 // ---------- Drawing ----------
@@ -591,7 +620,7 @@ function paint(sel, html) {
   const active = el.contains(document.activeElement) ? document.activeElement : null;
   const id = active?.id;
   const action = active?.dataset.action;
-  const cursor = active?.matches('input:not([type=number])') ? [active.selectionStart, active.selectionEnd] : null;
+  const cursor = active?.matches('input:not([type=number], [type=color])') ? [active.selectionStart, active.selectionEnd] : null;
   const before = snapshot(el);
   el.innerHTML = html;
   const again = (id && document.getElementById(id)) || (action && $(`[data-action="${action}"]`, el));
@@ -601,7 +630,7 @@ function paint(sel, html) {
 }
 
 const currentView = () => {
-  const hash = location.hash.slice(1);
+  const [hash] = location.hash.slice(1).split('/'); // a private link adds the company's ID and a key
   return WIDGET ? 'widget' : VIEWS.includes(hash) ? hash : 'both';
 };
 
@@ -609,6 +638,7 @@ function render() {
   if (!config) return;
   const view = document.body.dataset.view = currentView();
   if (!state && !locked && ['both', 'expert'].includes(view)) return; // waiting to rejoin
+  if (view === 'setup') return renderSetup();
   const shown = { customer: ['both', 'customer', 'widget'], expert: ['both', 'expert'], company: ['company'] };
   if (shown.customer.includes(view)) paint('#view-customer', drawCustomer());
   if (shown.expert.includes(view)) paint('#view-expert', drawExpert());
@@ -624,6 +654,17 @@ function render() {
   const title = { widget: 'Chat', customer: 'Customer', expert: 'Expert', company: 'Founder’s page' }[view];
   document.title = `${state?.phase === 'ringing' ? 'Incoming: ' : ''}${title ? `${title} | ` : ''}Human on Call`;
   tick();
+}
+
+function renderSetup() {
+  paint('#top', drawTop());
+  document.title = 'Add it to your site | Human on Call';
+  const open = !locked && config.staffKey;
+  if (open) loadSetup(config.id, config.setup);
+  paint('#setup-form', open ? drawForm() : drawLock());
+  if (open) fillFields($('#setup-form'));
+  paint('#setup-rate', open && config.setup && treasury ? drawRate() : '');
+  paint('#setup-side', open ? drawSetupSide() : '');
 }
 
 let lastCost = '';
@@ -731,8 +772,16 @@ function onMessage(message) {
   if (type === 'rtc') return ends[message.to]?.receive(message);
   if (type === 'TYPING') return setTyping(message.from, true);
   if (type === 'CHAT') { ({ chat } = message); if (busy === 'ask') busy = null; return render(); }
+  if (type === 'SPACE') { access = { ...message.keys, own: true }; return keep('hoc-space', JSON.stringify(message.keys), localStorage); }
+  if (type === 'UNKNOWN_SPACE') {
+    notice(WIDGET ? 'This chat is not set up right. The website needs to copy its line again.' : 'This link is not right. Ask for a new one.');
+    return clearTimeout(noticeTimer);
+  }
+  if (type === 'CONFIG') { ({ config } = message); return render(); }
+  if (type === 'SITE') { config.site = message.site; return render(); }
   if (type === 'TREASURY') { ({ treasury } = message); return render(); }
   if (type === 'ACTION_DONE') {
+    if (message.action === 'saveSetup') { saveState = 'saved'; return render(); }
     if (message.action === 'offerRate') editRate = false;
     busy = null;
     notice(DONE[message.action]());
@@ -741,6 +790,7 @@ function onMessage(message) {
   if (type === 'ACTION_FAILED') {
     busy = null;
     if (message.action === 'request') finding = false;
+    if (message.action === 'saveSetup') saveState = '';
     render();
     return notice(message.error);
   }
@@ -751,7 +801,12 @@ function onMessage(message) {
   if (type !== 'MESSAGE') busy = null;
   if (type === 'JOINED') {
     ({ treasury, config, chat, locked } = message);
-    if (locked && staffKey()) { keep(lockName(), ''); notice('That password is not right.'); }
+    // The company's own link works in a new browser too, and brings the expert's side with it.
+    if (config.staffKey && !access.own) {
+      access = { id: config.id, owner: access.owner, staff: config.staffKey, own: true };
+      keep('hoc-space', JSON.stringify({ id: access.id, owner: access.owner, staff: access.staff }), localStorage);
+      keep('hoc-link', '');
+    }
     if (WIDGET && !greeted) { greeted = true; tellHost('ready'); }
   }
   if (type === 'INCOMING_CALL') expertTab = 'live';
@@ -779,15 +834,40 @@ function onMessage(message) {
 
 // ---------- Who is here ----------
 
-const keep = (key, value) => { try { sessionStorage.setItem(key, value); } catch { /* storage is off */ } };
-const kept = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
-const lockName = () => (currentView() === 'company' ? 'hoc-owner' : 'hoc-staff');
-const staffKey = () => kept(lockName()) || undefined;
+const keep = (key, value, where = sessionStorage) => { try { where.setItem(key, value); } catch { /* storage is off */ } };
+const kept = (key, where = sessionStorage) => { try { return where.getItem(key); } catch { return null; } };
+
+/**
+ * Which company this page is for, and what it may open. A website's widget has the ID in its address.
+ * A private link carries the ID and one key. Otherwise it is this browser's own company.
+ */
+function findAccess() {
+  const own = JSON.parse(kept('hoc-space', localStorage) || 'null');
+  const mineToo = (link) => (link.id === own?.id ? { ...own, own: true } : link);
+  if (WIDGET) {
+    const c = new URLSearchParams(location.search).get('c');
+    return c ? { id: c } : { ...own, own: true };
+  }
+  const [view, id, secret] = location.hash.slice(1).split('/');
+  if (secret) {
+    const link = { id, [view === 'expert' ? 'staff' : 'owner']: secret };
+    keep('hoc-link', JSON.stringify(link));
+    return mineToo(link);
+  }
+  const link = JSON.parse(kept('hoc-link') || 'null');
+  return link ? mineToo(link) : { ...own, own: true };
+}
+let access = {};
 const session = kept('hoc-session') || crypto.randomUUID();
 keep('hoc-session', session);
 let visitor = {};
 let greeted = false;
-const join = () => send('join', { session, view: currentView(), customer: visitor, key: staffKey() });
+function join() {
+  access = findAccess();
+  const view = currentView();
+  const key = ['company', 'setup'].includes(view) ? access.owner : access.staff;
+  return send('join', { session, view, customer: visitor, c: access.id, own: access.own, key });
+}
 
 // Only the page that embeds the widget may identify the visitor or hand over a chat.
 const tellHost = (type) => parent !== window && parent.postMessage({ hoc: true, type }, '*');
@@ -875,7 +955,9 @@ const local = {
     go: (reason) => act('holdPay', { caseId: Number(id), reason }),
   }),
   shut: () => tellHost('close'),
-  copy: () => navigator.clipboard.writeText(snippet()).then(() => notice('Copied.'), () => notice('Could not copy. Select the line and copy it.')),
+  copy: (_role, { copy }) => navigator.clipboard.writeText({
+    line: snippet, expert: () => privateLink('expert', config.staffKey), owner: () => privateLink('setup', access.owner),
+  }[copy]()).then(() => notice('Copied.'), () => notice('Could not copy. Select the text and copy it.')),
 };
 
 function ask() {
@@ -887,6 +969,20 @@ function ask() {
 document.addEventListener('click', (e) => {
   const tab = e.target.closest('[data-tab]');
   if (tab) { expertTab = tab.dataset.tab; return render(); }
+  const add = e.target.closest('[data-add]');
+  if (add) {
+    const id = addRow(add.dataset.add);
+    render();
+    return document.getElementById(id)?.focus();
+  }
+  const gone = e.target.closest('[data-remove]');
+  if (gone) {
+    const [kind, i] = gone.dataset.remove.split('.');
+    removeRow(kind, Number(i));
+    drawn.delete('#setup-form'); // the same number of fields can hold different answers
+    saveSetup();
+    return render();
+  }
   const page = e.target.closest('[data-ctab]');
   if (page) { companyTab = page.dataset.ctab; return render(); } // a link also changes the address, which opens the page
   const read = e.target.closest('[data-read]');
@@ -925,7 +1021,14 @@ document.addEventListener('click', (e) => {
   });
 });
 
+function saveSetup() {
+  if (!setupForm().name.trim()) return;
+  saveState = send('saveSetup', { setup: setupForm() }) ? 'saving' : '';
+}
+document.addEventListener('change', (e) => { if (e.target.dataset.f) saveSetup(); });
+
 document.addEventListener('input', (e) => {
+  if (e.target.dataset.f) return setField(e.target);
   const role = e.target.closest('[data-composer]')?.dataset.composer;
   if (role) { drafts[role] = e.target.value; if (drafts[role].trim()) tellTyping(role); }
   if (role === 'expert') drawTally();
@@ -935,7 +1038,6 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (e.target.id === 'cap-form') return act('setCap', { cap: $('#cap').value });
   if (e.target.id === 'rate-form') return act('offerRate', { perHour: $('#rate').value });
-  if (e.target.id === 'lock-form') { keep(lockName(), $('#staff-key').value); return join(); }
   const role = e.target.dataset.composer;
   if (!role || !drafts[role].trim()) return;
   // "Yes" or "chat, please" typed after the offer works like the button.

@@ -1,5 +1,7 @@
 {
   "name": "Sample Pay",
+  "label": "Need help?",
+  "color": "#123a5e",
   "greeting": "Hi! I'm the Sample Pay assistant. What can I help with?",
   "suggestions": [
     "My transfer is stuck",
@@ -212,7 +214,8 @@
   "expert": {
     "name": "David S.",
     "role": "Senior Specialist",
-    "team": "Compliance Expert"
+    "team": "Compliance Expert",
+    "photo": "david"
   },
   "sampleTickets": {
     "TX-8841": {

@@ -1,6 +1,5 @@
 // AI-to-human handover. The support AI pays a small x402 fee to page the specialist.
 // If they accept, the escrow contract bills the call or chat against the AI's own daily cap.
-import express from 'express';
 import { HTTPFacilitatorClient } from '@x402/core/server';
 import { decodePaymentResponseHeader, wrapFetchWithPaymentFromConfig } from '@x402/fetch';
 import { paymentMiddleware, x402ResourceServer } from '@x402/express';
@@ -12,27 +11,32 @@ const NETWORK = 'stellar:testnet';
 const FACILITATOR = 'https://x402.org/facilitator';
 export const SUMMON_FEE = 0.1;
 
+const handoffIn = (url) => new URL(url, 'http://local').searchParams.get('handoff');
+
 /**
  * Adds POST /api/ai-escalate, which answers 402 until the fee is paid on Stellar.
- * @param tickets  Map of one-time handover ids to the ticket the specialist will see
+ * @param tickets  Map of one-time handover ids to { ticket, desk, payTo }: what the specialist will see, and who is paid
  */
-export function mountEscalation(app, { desk, payTo, tickets }) {
+export function mountEscalation(app, { tickets }) {
   const resourceServer = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR }))
     .register(NETWORK, new ServerScheme());
 
+  // Every company pays its own expert, so an unknown handover has nobody to pay and stops here.
+  app.post('/api/ai-escalate', (req, res, next) => (tickets.has(req.query.handoff) ? next() : res.status(404).json({ error: 'Unknown handover.' })));
   app.use(paymentMiddleware({
     'POST /api/ai-escalate': {
-      accepts: [{ scheme: 'exact', price: `$${SUMMON_FEE}`, network: NETWORK, payTo }],
+      accepts: [{ scheme: 'exact', price: `$${SUMMON_FEE}`, network: NETWORK, payTo: ({ adapter }) => tickets.get(handoffIn(adapter.getUrl()))?.payTo ?? '' }],
       description: 'Page a specialist',
       mimeType: 'application/json',
     },
   }, resourceServer));
 
-  app.post('/api/ai-escalate', express.json(), async (req, res) => {
-    const ticket = tickets.get(req.body?.handoff);
+  app.post('/api/ai-escalate', async (req, res) => {
+    const { handoff } = req.query;
+    const { ticket, desk } = tickets.get(handoff) ?? {};
     if (!ticket) return res.status(404).json({ error: 'Unknown handover.' }); // an error status means no charge
     try {
-      tickets.delete(req.body.handoff); // one use only
+      tickets.delete(handoff); // one use only
       await desk.reserve('bot', ticket);
     } catch (e) {
       return res.status(409).json({ error: e.message });
@@ -70,10 +74,8 @@ export function pager({ secret, endpoint }) {
     schemes: [{ network: 'stellar:*', client: new ClientScheme(createEd25519Signer(secret, NETWORK)) }],
   });
   return async function page(handoff) {
-    const res = await payingFetch(endpoint, {
+    const res = await payingFetch(`${endpoint}?handoff=${handoff}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ handoff }),
       signal: AbortSignal.timeout(20_000), // then the support desk pays instead
     });
     if (!res.ok) throw await explain(res);
