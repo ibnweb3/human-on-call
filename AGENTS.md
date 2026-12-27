@@ -4,6 +4,8 @@
 |---|---|
 | Run the app | `npm install && npm run dev`, then http://localhost:3000 |
 | One real testnet chat, call and approval, no browser | `npm run demo` (about 90 seconds) |
+| Try it in Cloudflare's runtime | `npm run online:try`, then http://localhost:8787 |
+| Put it online (Cloudflare, free plan) | `npm run online`. See [docs/integrate.md](docs/integrate.md) |
 | Server tests | `npm run test:server` |
 | Contract tests | `npm run test:contract` (needs Rust) |
 | Start over with new accounts and a new contract | delete `.env`, then `npm run dev` |
@@ -11,6 +13,8 @@
 ## Where things are
 
 - `contracts/escrow/src/lib.rs`: the contract. `test.rs` has its 26 tests.
+- `server/app.js`: the app, without knowing where it runs. `server/index.js` runs it with Node, `cloudflare/worker.js` on Cloudflare.
+- `server/files.js`: saved data. Files on a computer, Durable Object storage on Cloudflare.
 - `server/space.js`: one company's desk: settings, chats, expert, payments, private keys. `spaces.js` finds it by ID.
 - `server/company.js`: turns the setup form into settings. `company.json` is only the sample company.
 - `server/kits.js`: keeps testnet accounts ready, so a new company doesn't wait for its expert and AI wallet.

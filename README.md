@@ -5,6 +5,8 @@ Human on Call replaces the waiting: your AI answers first, and brings in an expe
 You agree an hourly rate, the work adds up on Stellar, and once a month you review it and pay for just that.
 The customer pays nothing and never sees a wallet, a gas fee or a popup.
 
+**Try it now, with nothing to install: https://human-on-call.ibnweb3lab.workers.dev**
+
 ![A live chat: the customer on a phone on the left, David on the right with the words he sent and what they earned](docs/img/live-chat.png)
 
 ## How the month works
@@ -26,13 +28,13 @@ The questions your AI can't answer are the ones your product should. The same pa
 
 ![The setup page: the company's answers and problems on the left, the line to paste and "Connected" on the right](docs/img/setup.png)
 
-Open **Add it to your site** (`/#setup`). There are no files to edit:
+Open [Add it to your site](https://human-on-call.ibnweb3lab.workers.dev/#setup). There are no files to edit:
 
 1. **Say what you do.** Your company name, the questions the AI can answer, the problems that need a person with a limit for each, and who your expert is.
 2. **Paste one line** before `</body>`. The page has notes for WordPress, Shopify, Wix, Webflow, Squarespace and React.
 
    ```html
-   <script src="https://YOUR-SERVER/widget.js?c=YOUR-ID" async></script>
+   <script src="https://human-on-call.ibnweb3lab.workers.dev/widget.js?c=YOUR-ID" async></script>
    ```
 3. **Open your site.** The setup page turns green and names the site it's connected to.
 4. **Send your expert their private link.** Customers reach them there.
@@ -56,7 +58,7 @@ More in [docs/integrate.md](docs/integrate.md).
 
 ## Try it
 
-You need Node 22 or newer. Nothing else.
+Open https://human-on-call.ibnweb3lab.workers.dev. No account, no wallet. Or run it on your computer with Node 22 or newer:
 
 ```bash
 npm install && npm run dev
@@ -133,9 +135,10 @@ Amara, David and Sample Pay are a scenario, and the portraits are AI-generated.
 - There are no accounts yet. Whoever has a private link can use that page, and a lost link can't be replaced.
 - All companies share one test treasury and one contract. Each has its own expert account, AI wallet and daily cap.
 - `data-name` and `data-reference` come from the page, so treat them as labels, not proof of who someone is.
-- Conversations that reach an expert are saved on the server for the review, without photos. The customer is told. Nothing deletes them yet. Demo keys sit in `.env` and `server/.data`.
+- Conversations that reach an expert are saved on the server for the review, without photos. The customer is told. Nothing deletes them yet. Demo keys sit in `.env` and in the saved data.
 - Problems are grouped by the kinds you list on the setup page. The page doesn't read the chats for you.
 - A "no" from the customer records the case on chain for review. The company can then hold that case before paying.
+- The live site runs in one place on Cloudflare's free plan. That suits a demo, not heavy traffic.
 - Audio uses a public STUN server only, so some strict company networks will block it.
 - Testnet only. The contract has not been audited.
 

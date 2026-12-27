@@ -17,9 +17,9 @@ const chatFor = ({ messages, thinking, handoff, customer }) => ({ messages, thin
 
 /**
  * @param saved   what openSpaces keeps on disk: { id, ownerKey, staffKey, setup, kit, site }
- * The other values are the same for every company: { env, sample, kits, tickets, endpoint, callsFile, store }
+ * The other values are the same for every company: { env, sample, kits, tickets, endpoint, reach, callsFile, store }
  */
-export function openSpace(saved, { env, sample, kits, tickets, endpoint, callsFile, store }) {
+export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, callsFile, store }) {
   const { id, ownerKey, staffKey } = saved;
   let company = saved.setup ? buildCompany(saved.setup) : sample;
   const history = openHistory(callsFile);
@@ -119,7 +119,7 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, callsFi
   function connect() {
     chain = escrow({ ...env, ...saved.kit });
     desk.chain = chain;
-    page = pager({ secret: saved.kit.BOT_SECRET, endpoint });
+    page = pager({ secret: saved.kit.BOT_SECRET, endpoint, reach });
   }
   let claiming = null;
   /** The first time money is involved, this company gets its own expert account and AI wallet. */
@@ -383,6 +383,7 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, callsFi
       for (const role of ['customer', 'expert']) if (audioEnd[role] === ws) audioEnd[role] = null;
       setTimeout(checkAway, AWAY_MS).unref();
     },
+    openCase: () => !desk.free() || history.rows().some((r) => r.status === 'active'),
     busy: () => sockets().length > 0 || desk.call.phase !== 'idle' || claiming !== null,
     button: () => ({ id, label: company.label, color: company.color }),
     /** A website loaded this company's line, so tell the company it works. */

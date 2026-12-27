@@ -1,7 +1,6 @@
 // Finds the space for an ID. New ones cost nothing until they are set up or used, so
 // visitors who only look around leave no trace on disk or on Stellar.
-import { existsSync, readdirSync } from 'node:fs';
-import { inData, readJson, writeJson } from './files.js';
+import { inData, listData, readJson, writeJson } from './files.js';
 import { newSpace, openSpace } from './space.js';
 
 const ID = /^[0-9a-f]{10}$/;
@@ -25,7 +24,7 @@ export function openSpaces({ folder, ...shared }) {
   }, 600_000).unref();
 
   // Calls that were still open when the server stopped have to be settled.
-  for (const name of existsSync(inData(folder)) ? readdirSync(inData(folder)) : []) {
+  for (const name of listData(folder)) {
     const [id, kind] = name.split('.');
     if (kind !== 'calls' || !readJson(file(id, 'calls'), []).some((r) => r.status === 'active')) continue;
     const saved = readJson(file(id, 'space'), null);
@@ -33,6 +32,8 @@ export function openSpaces({ folder, ...shared }) {
   }
 
   return {
+    /** Is any chat or call still open? Then somebody has to stay awake to settle it. */
+    openCases: () => [...open.values()].some(({ space }) => space.openCase()),
     get(id) {
       if (!ID.test(id)) return null;
       const found = open.get(id);

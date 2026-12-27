@@ -51,11 +51,22 @@ The quickest is a free Groq key from https://console.groq.com/keys: put it in `.
 
 For any other provider, also set `AI_BASE_URL` (ending in `/v1`) and `AI_MODEL`. The model must support JSON replies. It is told to take facts only from the answers the company wrote.
 
+## Run your own copy, free, with no server
+
+The app runs on Cloudflare's free plan. With a Cloudflare account and a `.env` made by `npm run dev`:
+
+```bash
+npx wrangler login
+npx wrangler deploy --secrets-file .env
+```
+
+It prints your address. Later changes only need `npm run online`. Pages are plain files, and chats, payments and saved data live in one Durable Object.
+
 ## Before you put it online
 
 - Keep the private links private. The owner's link can approve pay, and the expert's link opens the inbox.
-- `DATA_DIR`: a folder that survives restarts. Companies, their keys and saved conversations live there.
+- On your own server, `DATA_DIR`: a folder that survives restarts. Companies, their keys and saved conversations live there.
 - The secrets in `.env` can be set as environment variables instead.
 - `ALLOWED_SITES`: the websites that may show the widget, separated by spaces.
 - Run it behind `https://`, with WebSockets allowed on `/ws`.
-- Conversations with an expert are saved in `DATA_DIR`, or `server/.data`, so say so in your privacy notice.
+- Conversations with an expert are saved in Cloudflare's storage, or in `DATA_DIR` on your own server, so say so in your privacy notice.

@@ -69,8 +69,8 @@ async function explain(res) {
 }
 
 /** The support AI's wallet. Pages the specialist, or throws (`refused` = we said no before payment). */
-export function pager({ secret, endpoint }) {
-  const payingFetch = wrapFetchWithPaymentFromConfig(fetch, {
+export function pager({ secret, endpoint, reach }) {
+  const payingFetch = wrapFetchWithPaymentFromConfig(reach, {
     schemes: [{ network: 'stellar:*', client: new ClientScheme(createEd25519Signer(secret, NETWORK)) }],
   });
   return async function page(handoff) {
