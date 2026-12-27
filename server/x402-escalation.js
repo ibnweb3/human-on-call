@@ -23,7 +23,7 @@ export function mountEscalation(app, { desk, payTo, tickets }) {
   app.use(paymentMiddleware({
     'POST /api/ai-escalate': {
       accepts: [{ scheme: 'exact', price: `$${SUMMON_FEE}`, network: NETWORK, payTo }],
-      description: 'Page a vetted specialist',
+      description: 'Page a specialist',
       mimeType: 'application/json',
     },
   }, resourceServer));

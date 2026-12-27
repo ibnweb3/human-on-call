@@ -7,7 +7,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { makeAssistant } from './assistant.js';
 import { Chats } from './chats.js';
-import { CallDesk, receiptFrom, TERMS } from './call-desk.js';
+import { CallDesk, receiptFrom } from './call-desk.js';
 import { openHistory } from './history.js';
 import { setup } from './setup.js';
 import { escrow, explorer, usdcBalance } from './stellar.js';
@@ -32,14 +32,18 @@ const wss = new WebSocketServer({
 
 const sockets = () => [...wss.clients].filter((c) => c.readyState === c.OPEN);
 const send = (ws, message) => ws.send(JSON.stringify(message));
-const toStaff = (message) => sockets().filter((c) => c.staff).forEach((c) => send(c, message));
 
 /** What a visitor may see: their own call without the internal facts, and nothing about anyone else's. */
-function visitorView(session) {
-  const { ticket, source, summon, startTx, endTx, disputeTx, ...call } = desk.state();
+function visitorView(session, staff) {
+  const { ticket, source, summon, startTx, endTx, disputeTx, note, perHour, deposit, ...call } = desk.state();
   if (!ticket || ticket.session !== session) return { phase: 'idle' };
   const { title, action } = ticket.case;
-  return { ...call, ticket: { id: ticket.id, mode: ticket.mode, case: { title, action } } };
+  const mine = { ...call, ticket: { id: ticket.id, mode: ticket.mode, case: { title, action } } };
+  if (staff) return mine; // the demo page plays both sides
+  // What the specialist earns is between them and the company.
+  const bare = (r) => r && { units: r.units, seconds: r.seconds };
+  const { per, maxUnits, maxSecs } = call.terms;
+  return { ...mine, terms: { per, maxUnits, maxSecs }, receipt: bare(call.receipt), chatPart: bare(call.chatPart) };
 }
 function staffView() {
   const state = desk.state();
@@ -47,7 +51,7 @@ function staffView() {
   const { session, ...ticket } = state.ticket;
   return { ...state, ticket };
 }
-const viewsFor = (ws) => ({ state: ws.staff ? staffView() : null, mine: visitorView(ws.session) });
+const viewsFor = (ws) => ({ state: ws.staff ? staffView() : null, mine: visitorView(ws.session, ws.staff) });
 const chatFor = ({ messages, thinking, handoff, customer }) => ({ messages, thinking, handoff: Boolean(handoff), customer });
 
 const assistant = makeAssistant({ company, env });
@@ -62,11 +66,13 @@ const RING_MS = 120_000;
 const AWAY_MS = 20_000;
 let ringTimer;
 
+let deal = { perHour: 0, offered: 0, pending: 0 }; // the agreed rate and what David is owed, read from the contract
 const desk = new CallDesk({
   chain,
+  rate: () => deal.perHour,
   save: (row) => {
     history.upsert(row);
-    if (treasury) toStaff({ type: 'TREASURY', treasury: treasury = { ...treasury, calls: history.rows() } });
+    sendTreasury();
   },
   notify: (event, state) => {
     const session = state.ticket?.session ?? lastSession;
@@ -88,14 +94,24 @@ const desk = new CallDesk({
 let lastSession = null; // a cancelled call has no ticket left, but its visitor still needs telling
 
 let treasury = null;
+/** The company reads the saved conversations. The specialist's page gets the same cases without them. */
+function treasuryFor(ws) {
+  if (!treasury || !(ws.staff || ws.owner)) return null;
+  const calls = history.rows();
+  return { ...treasury, calls: ws.owner ? calls : calls.map(({ messages, ...row }) => row) };
+}
+function sendTreasury() {
+  if (treasury) sockets().filter((c) => c.staff || c.owner).forEach((c) => send(c, { type: 'TREASURY', treasury: treasuryFor(c) }));
+}
 async function pushTreasury() {
   try {
-    const [balance, expertBalance, support, bot] = await Promise.all([
+    const [balance, expertBalance, support, bot, agreed] = await Promise.all([
       usdcBalance(chain.address.treasury), usdcBalance(chain.address.david),
-      chain.getLimit('support'), chain.getLimit('bot'),
+      chain.getLimit('support'), chain.getLimit('bot'), chain.getDeal(),
     ]);
-    treasury = { balance, expertBalance, limits: { support, bot }, calls: history.rows() };
-    toStaff({ type: 'TREASURY', treasury });
+    deal = agreed;
+    treasury = { balance, expertBalance, limits: { support, bot }, deal };
+    sendTreasury();
   } catch (e) {
     console.error('Could not read the treasury:', e.message);
   }
@@ -177,7 +193,7 @@ const forCaller = {
   async typing(ws) { showTyping(ws.session, 'customer'); },
   async askCall(ws) { audioEnd.customer = ws; desk.offerCall('customer'); },
   async answerCall(ws, { yes }) { if (yes) audioEnd.customer = ws; await desk.answerCall('customer', yes === true); },
-  async rate(_ws, { solved }) { await desk.rate(solved === true); },
+  async rate(_ws, { solved }) { await desk.verdict(solved === true); },
   async reset() { desk.reset(); },
 };
 const forStaff = {
@@ -189,30 +205,95 @@ const forStaff = {
   async reply(_ws, { text }) { desk.say('expert', { text }); },
   async expertTyping() { showTyping(desk.call.ticket?.session, 'expert'); },
   async approve() { desk.approve(); },
-  async setCap(_ws, { cap }) {
-    const value = Number(cap);
-    if (!(value >= 0 && value <= 500)) throw new Error('Enter a cap between $0 and $500.');
-    const { hash } = await chain.setLimit('bot', { ...await chain.getLimit('bot'), cap: value });
-    toStaff({ type: 'CAP_CHANGED', cap: value, tx: hash });
-    await pushTreasury();
+  async note(_ws, { caseId, text }) { rowsOf(caseId); desk.addNote(caseId, text); },
+  async acceptRate(ws, { perHour }) {
+    await chain.acceptRate(amount(perHour, 1, 2000));
+    await done(ws, 'acceptRate');
+  },
+  /** David agrees that a held case should not be paid. */
+  async giveBack(ws, { caseId }) {
+    await each(rowsOf(caseId, 'held'), async (id) => ({ pay: 'returned', payTx: (await chain.giveBack(id)).hash }));
+    await done(ws, 'giveBack');
+  },
+  /** The company did not review in time. The contract checks the date, not this server. */
+  async collect(ws) {
+    const due = history.rows().filter((r) => r.pay === 'pending' && r.reviewBy * 1000 < Date.now()).map((r) => r.callId);
+    if (!due.length) throw new Error('Nothing is ready to collect yet.');
+    await payAll(due, chain.collect);
+    await done(ws, 'collect');
+  },
+};
+// The company's page: its rate, its budget and its monthly review.
+const forOwner = {
+  async setCap(ws, { cap }) {
+    await chain.setLimit('bot', { cap: amount(cap, 0, 5000) });
+    await done(ws, 'setCap');
+  },
+  async offerRate(ws, { perHour }) {
+    const value = amount(perHour, 1, 2000);
+    if (value === deal.perHour && !deal.offered) throw new Error('That is already the agreed rate.');
+    await chain.offerRate(value);
+    await done(ws, 'offerRate');
+  },
+  /** Pays exactly the cases the company was looking at, so nothing newer slips in. */
+  async approvePay(ws, { cases }) {
+    if (!Array.isArray(cases) || !cases.length) throw new Error('There is nothing to approve.');
+    await payAll([...new Set(cases)].flatMap((id) => rowsOf(id, 'pending', 'held').map((r) => r.callId)), chain.approve);
+    await done(ws, 'approvePay');
+  },
+  async holdPay(ws, { caseId, reason }) {
+    const why = String(reason ?? '').trim().slice(0, 300);
+    if (!why) throw new Error('Say why, so the specialist can answer.');
+    await each(rowsOf(caseId, 'pending'), async (id) => { await chain.hold(id); return { pay: 'held', holdReason: why }; });
+    await done(ws, 'holdPay');
   },
 };
 
+const amount = (value, min, max) => {
+  const n = Math.round(Number(value) * 100) / 100;
+  if (!(n >= min && n <= max)) throw new Error(`Enter an amount between $${min} and $${max}.`);
+  return n;
+};
+/** The chat and call that make up a case, optionally only those with a given pay status. */
+function rowsOf(caseId, ...pay) {
+  const rows = history.rows().filter((r) => r.caseId === caseId && r.status === 'settled' && (!pay.length || pay.includes(r.pay)));
+  if (!rows.length) throw new Error('That case is not waiting for payment any more.');
+  return rows;
+}
+/** One at a time, saving after each, so a failure half way leaves a true record. */
+async function each(rows, change) {
+  for (const { callId } of rows) history.upsert({ callId, ...await change(callId) });
+}
+async function payAll(ids, pay) {
+  for (let i = 0; i < ids.length; i += 20) {
+    const batch = ids.slice(i, i + 20);
+    const { hash, closedAt } = await pay(batch);
+    batch.forEach((callId) => history.upsert({ callId, pay: 'paid', payTx: hash, paidAt: closedAt }));
+  }
+}
+async function done(ws, action) {
+  await pushTreasury();
+  if (ws.readyState === ws.OPEN) send(ws, { type: 'ACTION_DONE', action });
+}
+
 function join(ws, { session, view, customer, key }) {
+  if (ws.view && ws.view !== view) setTimeout(checkAway, AWAY_MS).unref(); // they may have walked away from a live case
   const chat = chats.join(session, customer);
-  const wantsStaff = ['both', 'expert', 'company'].includes(view);
-  const allowed = !env.STAFF_KEY || (typeof key === 'string' && sameText(key, env.STAFF_KEY));
-  Object.assign(ws, { session, view, staff: wantsStaff && allowed });
+  const owning = view === 'company';
+  const wantsStaff = owning || ['both', 'expert'].includes(view);
+  // The company's page has its own password, so a specialist cannot approve their own pay.
+  const lock = owning ? env.OWNER_KEY || env.STAFF_KEY : env.STAFF_KEY;
+  const allowed = !lock || (typeof key === 'string' && sameText(key, lock));
+  Object.assign(ws, { session, view, staff: wantsStaff && !owning && allowed, owner: owning && allowed });
   const { name, suggestions, expert, cases } = company;
   send(ws, {
     type: 'JOINED',
     ...viewsFor(ws),
     chat: chatFor(chat),
-    treasury: ws.staff ? treasury : null,
+    treasury: treasuryFor(ws),
     locked: wantsStaff && !allowed,
     config: {
       company: { name, suggestions, expert, cases: cases.map(({ title, maxWords, maxCallSecs }) => ({ title, maxWords, maxCallSecs })) },
-      terms: TERMS,
       assistant: assistant.kind,
       contractUrl: explorer.contract(chain.contractId),
     },
@@ -238,6 +319,10 @@ async function handle(ws, message) {
     }
     return forCaller[type](ws, message);
   }
+  if (Object.hasOwn(forOwner, type)) {
+    if (!ws.owner) throw new Error('Only the company can do that.');
+    return forOwner[type](ws, message);
+  }
   if (Object.hasOwn(forStaff, type)) {
     if (!ws.staff) throw new Error('Only the specialist can do that.');
     return forStaff[type](ws, message);
@@ -249,7 +334,7 @@ function checkAway() {
   const { phase, ticket } = desk.call;
   if (!ticket) return;
   const visitor = sockets().some((c) => c.session === ticket.session);
-  const specialist = sockets().some((c) => c.staff && c.view !== 'company');
+  const specialist = sockets().some((c) => c.staff);
   if (visitor && specialist) return;
   if (['checking', 'ringing'].includes(phase)) desk.cancel();
   if (phase === 'active') desk.end(visitor ? 'customer' : 'expert').catch((e) => console.error('Could not end the call:', e.message));

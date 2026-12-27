@@ -14,8 +14,9 @@ const ROLES = ['TREASURY', 'SUPPORT', 'BOT', 'DAVID', 'RELAYER'];
 const SWAP_XLM = '2000';
 const TREASURY_MIN_USDC = 30;
 const BOT_USDC = '5';
-const LIMIT = { cap: 50, maxRate: 0.05, maxWordRate: 0.1 };
-const ALLOWANCE = 500;
+const LIMIT = { cap: 50 };
+const FIRST_RATE = 100; // dollars an hour. The company can offer a new one from its page
+const ALLOWANCE = 5000;
 const ALLOWANCE_LEDGERS = 500_000; // about 29 days
 
 async function submit(source, signers, ops) {
@@ -88,7 +89,7 @@ export async function setup(log = console.log) {
   if (!env.CONTRACT_ID) save({ CONTRACT_ID: await deployContract(key.TREASURY, log), CONTRACT_READY: 'no' });
 
   if (env.CONTRACT_READY !== 'yes') {
-    log('Setting the treasury, daily caps and vetted specialist');
+    log('Setting the treasury, daily caps and the first hourly rate');
     const app = escrow(env);
     const treasury = (contractId, method, ...args) =>
       invoke({ relayer: key.RELAYER, signers: [key.TREASURY], contractId, method, args });
@@ -96,7 +97,8 @@ export async function setup(log = console.log) {
     if (!already) {
       await treasury(env.CONTRACT_ID, 'init', arg.address(app.address.treasury), arg.address(USDC_CONTRACT))
         .catch((e) => { if (e.code !== 1) throw e; });
-      await treasury(env.CONTRACT_ID, 'set_expert', arg.address(app.address.david), arg.bool(true));
+      await app.offerRate(FIRST_RATE);
+      await app.acceptRate(FIRST_RATE);
       await app.setLimit('support', LIMIT);
       await app.setLimit('bot', LIMIT);
     }

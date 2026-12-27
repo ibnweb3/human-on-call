@@ -4,7 +4,8 @@ import { CallDesk, TERMS } from './call-desk.js';
 import { countWords } from '../web/js/words.js';
 import { parseContractError, toUnits } from './stellar.js';
 
-const settled = { units: 90n, elapsed_secs: 90n, payout: 27_000_000n, max_deposit: 150_000_000n };
+const settled = { units: 90n, elapsed_secs: 90n, payout: 27_000_000n, max_deposit: 150_000_000n, status: ['Pending'], review_by: 2000n };
+const HOURLY = 108; // $0.03 a second, $0.045 a word
 
 function makeDesk(overrides = {}) {
   const log = { events: [], rows: [], calls: [] };
@@ -21,7 +22,7 @@ function makeDesk(overrides = {}) {
   };
   let clock = 0;
   const desk = new CallDesk({
-    chain, now: () => clock, notify: (e) => log.events.push(e), save: (r) => log.rows.push(r),
+    chain, rate: () => HOURLY, now: () => clock, notify: (e) => log.events.push(e), save: (r) => log.rows.push(r),
   });
   return { desk, log, tick: (secs) => { clock += secs * 1000; } };
 }
@@ -36,7 +37,7 @@ test('a full call: ring, accept, hang up, receipt from the chain', async () => {
   const s = desk.state();
   assert.deepEqual(log.events, ['PAGING', 'INCOMING_CALL', 'CALL_CONNECTING', 'CALL_ACCEPTED', 'CALL_SETTLING', 'CALL_SETTLED']);
   // 90 is the contract's figure; the local timer said 88.
-  assert.deepEqual(s.receipt, { units: 90, seconds: 90, paid: 2.7, deposit: 15, refund: 12.3, endTx: 'END', callId: 7 });
+  assert.deepEqual(s.receipt, { units: 90, seconds: 90, earned: 2.7, pay: 'pending', reviewBy: 2000, deposit: 15, refund: 12.3, endTx: 'END', callId: 7 });
   assert.equal(s.endTx, 'END');
   assert.deepEqual(log.calls.at(-1), ['endCall', 'support', 7]);
 });
@@ -177,7 +178,7 @@ test('a second customer cannot take over a live call', async () => {
 test('a chat bills only the words the specialist writes', async () => {
   const { desk, log } = makeDesk();
   await desk.escalate('bot', { mode: 'chat' });
-  assert.deepEqual(log.calls[0], ['checkStart', 'bot', TERMS.chat]);
+  assert.deepEqual(log.calls[0], ['checkStart', 'bot', { ...TERMS.chat, perHour: HOURLY }]);
   await desk.accept();
   desk.say('customer', { text: 'My transfer has been stuck since yesterday' });
   desk.say('expert', { text: 'Hi, I can see TX-8841.' });
@@ -211,7 +212,7 @@ test('each kind of case locks only its own limit', async () => {
   await desk.escalate('bot', { mode: 'chat', case: CASE });
   await desk.accept();
   assert.equal(log.calls[0][2].maxUnits, 100);
-  assert.equal(desk.state().deposit, 5);
+  assert.equal(desk.state().deposit, 4.5);
 });
 
 test('a chat becomes a call only after both wrote and the other side agrees', async () => {
@@ -230,15 +231,16 @@ test('a chat becomes a call only after both wrote and the other side agrees', as
   const s = desk.state();
   assert.deepEqual([s.phase, s.ticket.mode, s.chatPart.endTx], ['active', 'call', 'END']);
   assert.ok(log.calls.some((c) => c[0] === 'endChat' && c[3] === 2));
-  assert.deepEqual([s.terms.minFee, s.terms.maxUnits, s.messages.length], [0.03, 240, 3]); // the $1.50 minimum is not paid twice
+  assert.deepEqual([s.terms.maxUnits, s.messages.length], [240, 3]);
   assert.throws(() => desk.offerCall('expert'), /already on a call/);
   await desk.end('customer');
-  await desk.rate(true);
+  await desk.verdict(true);
+  assert.equal(log.rows.find((r) => r.said).said, 'Written to the AI'); // the problem, not a later answer
   assert.equal(log.rows.filter((r) => r.solved).length, 2); // the verdict covers the chat and the call
   assert.deepEqual(log.rows.filter((r) => r.status === 'active').map((r) => r.mode), ['chat', 'call']);
 });
 
-test('if the call cannot start, the chat stays paid and the case ends there', async () => {
+test('if the call cannot start, the chat still counts and the case ends there', async () => {
   let starts = 0;
   const { desk } = makeDesk({ prepareStart: () => async () => {
     starts += 1;
@@ -253,7 +255,7 @@ test('if the call cannot start, the chat stays paid and the case ends there', as
   await desk.answerCall('customer', true);
   assert.equal(desk.state().phase, 'settled');
   assert.match(desk.state().error, /Cap reached/);
-  assert.equal(desk.state().receipt.paid, 2.7);
+  assert.equal(desk.state().receipt.earned, 2.7);
 });
 
 test('the customer says if it was solved, and "no" is flagged on chain', async () => {
@@ -262,9 +264,41 @@ test('the customer says if it was solved, and "no" is flagged on chain', async (
     await desk.escalate('bot', { mode: 'chat', case: CASE });
     await desk.accept();
     await desk.end('customer');
-    await desk.rate(solved);
-    await assert.rejects(desk.rate(true), /already answered/);
+    await desk.verdict(solved);
+    await assert.rejects(desk.verdict(true), /already answered/);
     assert.equal(log.calls.filter(([n]) => n === 'flagDispute').length, flags);
     assert.ok(log.rows.some((r) => r.solved === solved));
   }
+});
+
+test('without an agreed rate nobody is paged', async () => {
+  const { desk, log } = makeDesk();
+  desk.rate = () => 0;
+  await assert.rejects(desk.escalate('bot'), /not agreed a rate/);
+  assert.equal(log.calls.length, 0);
+});
+
+test('a rate change reaches the next case, not the one that is open', async () => {
+  const { desk } = makeDesk();
+  await desk.escalate('support');
+  await desk.accept();
+  desk.rate = () => 200;
+  assert.equal(desk.state().terms.perHour, HOURLY);
+  await desk.end('expert');
+  await desk.escalate('support');
+  assert.equal(desk.state().terms.perHour, 200);
+});
+
+test('the case is filed for the founder: the problem in the customer\u2019s words, no photos', async () => {
+  const { desk, log } = makeDesk();
+  await desk.escalate('bot', { mode: 'chat', customer: 'Ada', case: CASE, messages: [{ from: 'customer', text: 'My money is stuck', at: 1 }, { from: 'assistant', text: 'David can help', at: 2 }] });
+  await desk.accept();
+  desk.say('customer', { photo: 'data:image/jpeg;base64,AAAA' });
+  await desk.end('expert');
+  const filed = log.rows.find((r) => r.said);
+  assert.deepEqual([filed.callId, filed.customer, filed.said, filed.messages.length], [7, 'Ada', 'My money is stuck', 3]);
+  assert.ok(!JSON.stringify(filed).includes('base64'));
+  desk.addNote(7, ' The hold email never says what to do. ');
+  assert.equal(desk.state().note, 'The hold email never says what to do.');
+  assert.throws(() => desk.addNote(7, ' '), /Write a note/);
 });

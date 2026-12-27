@@ -20,7 +20,7 @@ The script loads `async`, so call these after a click or once `window.HumanOnCal
 
 `cases` in `company.json` lists what your specialist handles. Each one has:
 
-- `maxWords` and `maxCallSecs`: the most a chat or a call can be paid for. Only that much is locked.
+- `maxWords` and `maxCallSecs`: the most a chat or a call can be paid for, at your agreed hourly rate. Only that much is locked.
 - `steps`: what the specialist should do.
 - `action`: an optional one-click fix. In this demo it only updates the app.
 - `keywords`: how the built-in helper spots it. A model or your own bot picks the `case` itself.
@@ -51,6 +51,8 @@ For any other provider, also set `AI_BASE_URL` (ending in `/v1`) and `AI_MODEL`.
 
 ## Before you put it online
 
-- `STAFF_KEY`: password for the specialist and company pages.
+- `OWNER_KEY`: password for the company page, where pay is approved. Without it, `STAFF_KEY` opens that page too.
+- `STAFF_KEY`: password for the specialist's page.
 - `ALLOWED_SITES`: the websites that may show the widget, separated by spaces.
 - Run it behind `https://`, with WebSockets allowed on `/ws`.
+- Conversations with an expert are saved in `server/.data`, so say so in your privacy notice.

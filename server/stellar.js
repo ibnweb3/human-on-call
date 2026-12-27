@@ -2,7 +2,7 @@
 // the relayer pays the network fee and the agent or expert only signs permission.
 import {
   Account, Address, Asset, authorizeEntry, BASE_FEE, Contract, Keypair, nativeToScVal,
-  Networks, Operation, rpc, scValToNative, TransactionBuilder,
+  Networks, Operation, rpc, scValToNative, TransactionBuilder, xdr
 } from '@stellar/stellar-sdk';
 
 export const RPC_URL = 'https://soroban-testnet.stellar.org';
@@ -51,8 +51,8 @@ const CONTRACT_ERRORS = {
   2: 'The contract has not been set up yet.',
   3: 'The contract rejected these call terms.',
   4: 'This agent has no spending limit from the treasury.',
-  5: 'This specialist is not on the vetted list.',
-  6: 'The rate is above what the treasury allows for this agent.',
+  5: 'The company and the specialist have not agreed a rate yet.',
+  6: 'The rate changed a moment ago. Please try again.',
   7: 'Not enough left in today\u2019s cap to cover the deposit for this call.',
   8: 'That call does not exist.',
   9: 'Only the two people on the call can end it.',
@@ -60,6 +60,9 @@ const CONTRACT_ERRORS = {
   11: 'This call has not reached its time limit yet.',
   12: 'This call is already flagged for review.',
   13: 'Calls are billed by the second and chats by the word.',
+  14: 'That case is not waiting for payment any more.',
+  15: 'The time to review that case is over.',
+  16: 'The company still has time to review that case.',
 };
 
 export class ContractError extends Error {
@@ -79,7 +82,7 @@ export const arg = {
   i128: (n) => nativeToScVal(n, { type: 'i128' }),
   u64: (n) => nativeToScVal(n, { type: 'u64' }),
   u32: (n) => nativeToScVal(n, { type: 'u32' }),
-  bool: (b) => nativeToScVal(b),
+  ids: (list) => xdr.ScVal.scvVec(list.map((n) => nativeToScVal(n, { type: 'u64' }))),
 };
 
 export function buildTx(account, ops, { maxTime, fee = BASE_FEE }) {
@@ -202,7 +205,7 @@ export function escrow(env) {
   const start = (agent, t) => ({
     method: t.per === 'word' ? 'start_chat' : 'start_call',
     args: [
-      arg.address(address[agent]), arg.address(address.david), arg.i128(toUnits(t.rate)), arg.i128(toUnits(t.minFee)),
+      arg.address(address[agent]), arg.address(address.david), arg.i128(toUnits(t.perHour)),
       ...(t.per === 'word' ? [arg.u64(t.maxUnits)] : []), arg.u64(t.maxSecs),
     ],
   });
@@ -229,14 +232,25 @@ export function escrow(env) {
     endChat: (agent, id, words) => run([agent, 'david'], 'end_chat', arg.u64(id), arg.u64(words)),
     claimTimeout: (id) => run([], 'claim_timeout', arg.u64(id)),
     flagDispute: (agent, id) => run([agent], 'flag_dispute', arg.u64(id)),
-    setLimit: (agent, { cap, maxRate, maxWordRate }) => run(['treasury'], 'set_agent_limit',
-      arg.address(address[agent]), ...[cap, maxRate, maxWordRate].map((n) => arg.i128(toUnits(n)))),
+    setLimit: (agent, { cap }) => run(['treasury'], 'set_agent_limit', arg.address(address[agent]), arg.i128(toUnits(cap))),
+    /** The company offers an hourly rate and David accepts that exact amount. */
+    offerRate: (perHour) => run(['treasury'], 'offer_rate', arg.address(address.david), arg.i128(toUnits(perHour))),
+    acceptRate: (perHour) => run(['david'], 'accept_rate', arg.address(address.david), arg.i128(toUnits(perHour))),
+    getDeal: async () => {
+      const d = await view(contractId, 'get_expert', arg.address(address.david));
+      return { perHour: toDollars(d.per_hour), offered: toDollars(d.offered), pending: toDollars(d.pending) };
+    },
+    /** One payment for up to 20 calls and chats the company has reviewed. */
+    approve: (ids) => run(['treasury'], 'approve', arg.address(address.david), arg.ids(ids)),
+    hold: (id) => run(['treasury'], 'hold', arg.u64(id)),
+    giveBack: (id) => run(['david'], 'give_back', arg.u64(id)),
+    /** Seven days after the month ends, David can be paid without an approval. */
+    collect: (ids) => run([], 'collect', arg.address(address.david), arg.ids(ids)),
     getCall: (id) => view(contractId, 'get_call', arg.u64(id)),
     getLimit: async (agent) => {
       const l = await view(contractId, 'get_agent', arg.address(address[agent]));
       return {
         cap: toDollars(l.daily_cap), spent: toDollars(l.spent),
-        maxRate: toDollars(l.max_rate_per_sec), maxWordRate: toDollars(l.max_rate_per_word),
       };
     },
   };
