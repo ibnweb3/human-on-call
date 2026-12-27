@@ -66,7 +66,9 @@ const liveCall = (heading, role, extra = '') => `
     ${extra}
     ${state.phase === 'settling'
       ? waiting('Settling on Stellar', 'Paying David and returning the rest in one transaction.')
-      : button('end', 'End call and settle', 'stop wide', `data-role="${role}"`)}
+      : role === 'david' && state.source === 'bot'
+        ? button('end', 'End without answering', 'plain wide', 'data-role="david"')
+        : button('end', 'End call and settle', 'stop wide', `data-role="${role}"`)}
   </div>`;
 
 // ---------- Maya's desk ----------
@@ -139,7 +141,9 @@ function mayaSide() {
 
 const drawMaya = () => `
   <h1>${esc(state.ticket.title)}</h1>
-  <p class="lead">Maya handles first-line support. She has the customer on the phone and a hold she isn’t trained to clear.</p>
+  <p class="lead">${state.source === 'bot'
+    ? 'A support bot has this ticket. It isn’t sure enough to answer, so it is paying for a person.'
+    : 'Maya handles first-line support. She has the customer on the phone and a hold she isn’t trained to clear.'}</p>
   <div class="cols">
     <div class="panel">
       <p class="ticket-head"><span>${esc(state.ticket.id)}</span><span class="hold">${esc(state.ticket.hold)}</span><span>${esc(state.ticket.customer)}, ${esc(state.ticket.route)}</span></p>

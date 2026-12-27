@@ -1,7 +1,8 @@
 // The browser's only link to the server: sends actions, receives call state.
 // No keys or signing happen here. The server holds the demo's session keys.
 
-export const usd = (n) => `$${Number(n).toFixed(2)}`;
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+export const usd = (n) => money.format(n);
 export const clock = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
 export const txLink = (hash) => `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(hash)}`;
 

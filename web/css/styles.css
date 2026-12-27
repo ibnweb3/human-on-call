@@ -20,7 +20,7 @@
 [hidden] { display: none !important; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 400 16px/1.5 "Schibsted Grotesk", system-ui, sans-serif;
+  font: 400 16px/1.5 Figtree, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
