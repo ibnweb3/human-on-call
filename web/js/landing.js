@@ -175,10 +175,10 @@ function showStep(i, moving = true) {
   if (!moving || still()) return;
   [...panel.children].forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: n * 80, easing: SPRING, fill: 'backwards' }));
   const each = (sel, frames, options) => $$(sel, panel).forEach((el, n) => el.animate(frames, { easing: EASE, fill: 'backwards', ...options, delay: options.delay + n * (options.gap ?? 0) }));
-  each('.week i', [{ background: '#fff', color: '#171716', transform: 'rotateX(80deg)' }, { transform: 'none' }], { duration: 260, delay: 250, gap: 170 });
-  each('.coin', [{ transform: 'translateY(-190px)', opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'none' }], { duration: 480, delay: 150, gap: 65, easing: 'cubic-bezier(.5, 0, .8, 1.2)' });
-  each('.lid', [{ transform: 'translate(46px, -44px) rotate(24deg)' }, { transform: 'none' }], { duration: 260, delay: 1500 });
-  each('.stamp', [{ opacity: 0, transform: 'rotate(8deg) scale(2.6)' }, { opacity: 1, transform: 'rotate(-9deg) scale(1)' }], { duration: 240, delay: 700, easing: 'cubic-bezier(.5, 0, .9, .6)' });
+  each('.week i', [{ background: '#fff', color: '#171716', transform: 'rotateX(80deg)' }, { transform: 'none' }], { duration: 220, delay: 180, gap: 110 });
+  each('.coin', [{ transform: 'translateY(-190px)', opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'none' }], { duration: 400, delay: 100, gap: 45, easing: 'cubic-bezier(.5, 0, .8, 1.2)' });
+  each('.lid', [{ transform: 'translate(46px, -44px) rotate(24deg)' }, { transform: 'none' }], { duration: 220, delay: 1000 });
+  each('.stamp', [{ opacity: 0, transform: 'rotate(8deg) scale(2.6)' }, { opacity: 1, transform: 'rotate(-9deg) scale(1)' }], { duration: 220, delay: 480, easing: 'cubic-bezier(.5, 0, .9, .6)' });
   const total = $('[data-count]', panel);
   if (total) countUp(total, Number(total.dataset.count));
 }
@@ -253,7 +253,7 @@ const PARTS = {
   '.days': springIn('button', 'scale(.3)', { duration: 380, delay: 80, gap: 30 }),
   '.steps': springIn('button', 'translateX(-24px)', { duration: 420, delay: 60, gap: 90 }),
   '.why ol': springIn('li', 'translateX(-24px)', { duration: 420, delay: 60, gap: 110 }),
-  '.piles': springIn('path', 'translateY(-120px)', { duration: 460, delay: 80, gap: 75 }),
+  '.piles': springIn('.msg', 'translateY(-90px) scale(.8)', { duration: 440, delay: 80, gap: 130 }),
   '.site-art': (box) => {
     $('.code-line', box).animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }], { duration: 1100, delay: 200, easing: 'steps(26)', fill: 'backwards' });
     $('.pop-in', box).animate([{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 420, delay: 1400, easing: SPRING, fill: 'backwards' });
@@ -284,10 +284,14 @@ const arrivals = new IntersectionObserver((all) => all.forEach(({ target, isInte
 
 // ---------- Drawings for the last two cards ----------
 
-const bubble = (x, y, color) => `<path fill="${color}" d="M${x + 12} ${y}h56a12 12 0 0 1 12 12v8a12 12 0 0 1-12 12H${x + 26}l-10 9v-9h-4a12 12 0 0 1-12-12v-8a12 12 0 0 1 12-12z"/>`;
-const pile = (x, n, color) => Array.from({ length: n }, (_, i) => bubble(x + (i % 2) * 8, 126 - i * 38, color)).join('');
-
-export const PILES = `<svg class="piles" viewBox="0 0 330 172" aria-hidden="true">${pile(10, 4, '#0a58bd')}${pile(120, 2, '#8fb3e3')}${pile(230, 1, '#cfc8b6')}</svg>`;
+// Example messages, piled up by problem. The first in each list sits at the bottom of its pile.
+const PILED = [
+  ['Transfer on hold', ['My transfer is stuck', 'Why is it still on hold?', 'It’s been two days', 'Where is my money?']],
+  ['Wrong person', ['I paid the wrong person', 'Can you get it back?']],
+  ['Unknown payment', ['I didn’t make this payment']],
+];
+export const PILES = `<div class="piles" role="img" aria-label="Example messages in three piles: four about transfers on hold, two about paying the wrong person, one about a payment the customer didn’t make">
+  ${PILED.map(([problem, messages]) => `<div class="pile"><p class="pile-name"><b>${problem}</b></p>${messages.map((m) => `<p class="msg">${m}</p>`).join('')}</div>`).join('')}</div>`;
 
 export const SITE = `<div class="site-art" aria-hidden="true"><p><i></i><i></i><i></i></p>
   <code class="code-line">&lt;script src="…/widget.js"&gt;</code><b></b><b></b><b></b><span class="pop-in">Need help?</span></div>`;
