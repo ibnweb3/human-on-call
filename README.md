@@ -104,13 +104,29 @@ Open https://human-on-call.ibnweb3lab.workers.dev. No account, no wallet. The ho
 
 In the demo you can approve at any time, without waiting for the month to end. To see it with your own names and more than one expert, press **Create your company**. To see a cap refuse a case, set the daily cap to $1 in **Settings** and ask for David again.
 
-To run it on your computer, with Node 22 or newer:
+## How to run
+
+You need [Node 22](https://nodejs.org) or newer. No keys, accounts or settings.
 
 ```bash
+git clone https://github.com/ibnweb3/human-on-call
+cd human-on-call
 npm install && npm run dev
 ```
 
-The first run takes about a minute. It creates its own testnet accounts, swaps free test XLM for Circle's testnet USDC and deploys its own copy of the contract. Then open http://localhost:3000. `npm run demo` makes one real chat and one real call without a browser, then checks every balance.
+Then open http://localhost:3000. After the install, the first start takes about a minute. It creates its own testnet accounts, swaps free test XLM for Circle's testnet USDC and deploys its own copy of the contract.
+
+`npm run demo` makes one real chat and one real call without a browser, then checks every balance. It takes about 90 seconds.
+
+**Environment variables:** none are required. The first run saves its testnet keys in `.env`, which is never committed. These are optional:
+
+| Variable | What it does |
+|---|---|
+| `PORT` | Uses another port if 3000 is busy |
+| `AI_API_KEY` | Lets a real AI model answer first, for example with a free Groq key. Without it, your copy matches keywords |
+| `BOT_URL` | Uses your own bot instead |
+
+The rest are explained in [.env.example](.env.example).
 
 ## Live or mocked
 
