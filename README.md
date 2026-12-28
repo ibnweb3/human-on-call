@@ -44,6 +44,15 @@ Tunde earned $0.86 for 23 words, [paid separately](https://stellar.expert/explor
 
 The website, the contract and the payments are the ones you get when you try it, in testnet USDC. [How the run was made](docs/test-run.md).
 
+## What it uses on Stellar
+
+| Technology | What it does here | Code |
+|---|---|---|
+| **Soroban smart contract** | Holds the money. It checks the daily cap and the agreed rate, locks the most that problem can cost, and keeps what the expert earned safe until payday. A call is timed by the ledger clock. | [`lib.rs`](contracts/escrow/src/lib.rs) |
+| **x402** | How the AI pays. It sends $0.10 in USDC to page the expert, settled by the public x402.org facilitator. | [`x402-escalation.js`](server/x402-escalation.js) |
+| **USDC on Stellar** | Every case is locked and paid in Circle's testnet USDC. | [`setup.js`](server/setup.js) |
+| **Soroban authorization** | Who agreed to what. The AI's key signs for that one case, and a relayer pays the network fee. A contract can't read a chat, so the AI's key and the expert's key both sign the same word count. | [`stellar.js`](server/stellar.js) |
+
 ## How a company uses it
 
 1. **Create your company.** Its name and the look of the chat button.
