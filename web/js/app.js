@@ -104,7 +104,7 @@ const stamp = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric'
 const out = (hash, label) => `<a href="${txLink(hash)}" target="_blank" rel="noopener">${label}</a>`;
 
 /** Bubbles, like any messaging app: yours on the right, the other person on the left. */
-function messageList(viewer, messages, customer, { note = '', typing = false, words = false } = {}) {
+function messageList(viewer, messages, customer, { note = '', noteAt = 0, typing = false, words = false } = {}) {
   const first = (customer?.name || 'Guest').trim().split(/\s+/)[0] || 'Guest';
   // A finished case keeps the name of whoever wrote it, because the next one may go to someone else.
   const by = (m) => m.by ?? (viewer === 'expert' ? config.company.expert : helper());
@@ -121,8 +121,10 @@ function messageList(viewer, messages, customer, { note = '', typing = false, wo
         ${m.photo ? `<img class="photo" src="${esc(m.photo)}" alt="Photo sent by ${esc(first)}">` : `<p class="bubble">${esc(m.text)}</p>`}
         ${foot ? `<time>${foot}</time>` : ''}</div></li>`;
   });
+  // The fix stays where it happened, so a later "thank you" comes after it.
+  const after = messages.findIndex((m) => m.at > noteAt);
+  if (note) lines.splice(after < 0 ? lines.length : after, 0, `<li class="event good">${esc(note)}</li>`);
   if (typing) lines.push(`<li class="other is-typing"><span class="pic">${face(typing, 24, customer, by({}))}</span><p class="bubble typing"><span class="sr">Writing</span><i></i><i></i><i></i></p></li>`);
-  if (note) lines.push(`<li class="event good">${esc(note)}</li>`);
   return `<ul class="chat" data-chat="${viewer}" tabindex="0" aria-label="Messages">${lines.join('')}</ul>`;
 }
 
@@ -222,7 +224,7 @@ function drawCustomer() {
     const voice = !byWord(mine);
     const end = ends.customer;
     const live = phase === 'active';
-    const list = messageList('customer', mine.messages, chat.customer, { typing: typingNow('expert'), note: mine.cleared && mine.ticket.case.action?.event });
+    const list = messageList('customer', mine.messages, chat.customer, { typing: typingNow('expert'), note: mine.cleared && mine.ticket.case.action?.event, noteAt: mine.clearedAt });
     const pic = face('expert', 32, null, helper());
     if (!voice) {
       return `${phoneHead(pic, esc(name), live ? '<i class="dot"></i>Free for you' : 'Ending…',
@@ -345,7 +347,7 @@ function drawLive() {
   return `<div class="desk">
     <section class="thread" aria-label="Conversation">
       <header class="person">${face('customer', 32, caller())}<div><b>${esc(state.ticket.customer)}</b><span class="small muted">${esc(state.ticket.reason || state.ticket.summary || 'Passed on by the assistant')}</span></div></header>
-      ${messageList('expert', state.messages, caller(), { typing: inCall(state) && typingNow('customer'), note: state.cleared && state.ticket.case.action?.event, words: byWord(state) })}
+      ${messageList('expert', state.messages, caller(), { typing: inCall(state) && typingNow('customer'), note: state.cleared && state.ticket.case.action?.event, noteAt: state.clearedAt, words: byWord(state) })}
       ${drawCallOffer('expert', state)}
       ${inCall(state) ? composer('expert', live, { tally: byWord(state) }) : ''}
     </section>

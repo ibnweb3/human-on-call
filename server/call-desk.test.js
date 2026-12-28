@@ -118,12 +118,14 @@ test('the hold can be cleared once, and a new call starts clean', async () => {
   await desk.escalate('support', { case: { action: {} } });
   assert.throws(() => desk.approve(), /not possible/);
   await desk.accept();
+  const before = Date.now();
   desk.approve();
   assert.equal(desk.state().cleared, true);
+  assert.ok(desk.state().clearedAt >= before); // the chat shows it between what was said before and after
   assert.throws(() => desk.approve(), /already done/);
   await desk.end('expert');
   desk.reset();
-  assert.equal(desk.state().cleared, false);
+  assert.deepEqual([desk.state().cleared, desk.state().clearedAt], [false, 0]);
   assert.equal(desk.state().messages.length, 0);
 });
 

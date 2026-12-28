@@ -15,7 +15,7 @@ const FINISH_SECS = 600; // unpaid time to finish a call after its limit, so nob
 
 const IDLE = {
   phase: 'idle', ticket: null, source: null, perHour: 0, caseId: null, callId: null, deposit: 0, startTx: null, endTx: null, receipt: null,
-  messages: [], words: 0, cleared: false, callOffer: null, askedAt: 0, joinedAt: 0, chatPart: null, solved: null, note: null, disputed: false, disputeTx: null, summon: null, error: null,
+  messages: [], words: 0, cleared: false, clearedAt: 0, callOffer: null, askedAt: 0, joinedAt: 0, chatPart: null, solved: null, note: null, disputed: false, disputeTx: null, summon: null, error: null,
 };
 const MAX_MESSAGES = 100;
 const MAX_PHOTO_CHARS = 400_000; // about 300 KB
@@ -239,7 +239,7 @@ export class CallDesk {
     this.#need('active');
     if (!this.call.ticket.case?.action) throw new Error('There is nothing to approve for this case.');
     if (this.call.cleared) throw new Error('That is already done.');
-    this.#set('HOLD_CLEARED', { cleared: true });
+    this.#set('HOLD_CLEARED', { cleared: true, clearedAt: Date.now() });
   }
 
   /** The specialist tells the company what caused the problem. Not paid, and never shown to the customer. */
