@@ -1,11 +1,11 @@
-# Quickstart for judges and coding agents
+# Guide to the code
 
 | Task | Command |
 |---|---|
 | Run the app | `npm install && npm run dev`, then http://localhost:3000 |
 | One real testnet chat, call and approval, no browser | `npm run demo` (about 90 seconds) |
 | Try it in Cloudflare's runtime | `npm run online:try`, then http://localhost:8787 |
-| Put it online (Cloudflare, free plan) | `npm run online`. See [docs/integrate.md](docs/integrate.md) |
+| Put it online (Cloudflare, free plan) | `npm run online`. See [integrate.md](integrate.md) |
 | Server tests | `npm run test:server` |
 | Contract tests | `npm run test:contract` (needs Rust) |
 | Start over with new accounts and a new contract | delete `.env`, then `npm run dev` |

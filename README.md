@@ -133,9 +133,11 @@ Testnet only, and the contract has not been audited. There are no logins: whoeve
 
 - [How the payment works, and every limit](docs/how-it-works.md)
 - [Connect your own bot, model or code](docs/integrate.md)
-- [Quickstart for judges and coding agents](AGENTS.md)
+- [Guide to the code](docs/code-guide.md)
 
 `npm run test:server` needs only Node. `npm run test:contract` needs Rust.
+
+Built with AI coding assistance during the hackathon.
 
 ## License
 
