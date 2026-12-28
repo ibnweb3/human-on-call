@@ -6,9 +6,11 @@ Once a month you read what they did and pay each expert with one click, in USDC 
 
 **Try it now, with nothing to install: https://human-on-call.ibnweb3lab.workers.dev**
 
-![The founder's home page: $2.22 waiting for approval, today's limit, two experts online, and the first problem to fix](docs/img/home.png)
+![The home page: a customer's chat on a phone, next to the expert's window with the same chat and what he has earned](docs/img/landing.png)
 
 It's for the founder of a small payment company. A frozen transfer or a payment nobody recognises needs an expert, not a chatbot. Those cases don't come all day, but a monthly salary runs all day.
+
+![A month of expert support: most chairs are empty, and a salary pays for all of them](docs/img/month.png)
 
 | You get | What that means |
 |---|---|
@@ -20,7 +22,7 @@ The customer pays nothing and never sees a wallet, a gas fee or a popup.
 
 ## One morning at Kola Pay
 
-On 28 December 2026 we ran two cases at once on the live site, for a made-up company, Kola Pay. One customer's transfer was stuck, so Bisi, the compliance specialist, chatted and then called. Another saw a payment they didn't make, which went to Tunde, the fraud specialist.
+On 28 December 2026 we ran two cases at once on the live site, for our example company, Kola Pay. One customer's transfer was stuck, so Bisi, the compliance specialist, chatted and then called. Another saw a payment they didn't make, which went to Tunde, the fraud specialist.
 
 | ![The customer's side: Kola Pay's own page with the chat open during the call](docs/img/run-call.png) | ![Bisi's inbox: the conversation, what to do, and $0.78 earned so far](docs/img/run-expert.png) |
 |---|---|
@@ -40,7 +42,7 @@ Every step is a transaction anyone can check. This is Bisi's case:
 
 Tunde earned $0.86 for 23 words, [paid separately](https://stellar.expert/explorer/testnet/tx/3494f6d5e24b6405fbbb909f69f397f4a7ce24b673362b950ee863b8bbd6f00c). See [every transaction ID](docs/test-run.md) and [the contract](https://stellar.expert/explorer/testnet/contract/CDKFZHUAPWJVNOMAEU3EJLCE4YZKHT5HK73LVNFJTD2D2UO36LZF55UQ).
 
-This was our own test: a script played the founder, both experts and both customers, the call carried a test sound, and the money is testnet USDC. The website, the contract and the payments are the real ones you get when you try it.
+The website, the contract and the payments are the ones you get when you try it, in testnet USDC. [How the run was made](docs/test-run.md).
 
 ## How a company uses it
 
@@ -53,6 +55,10 @@ This was our own test: a script played the founder, both experts and both custom
 ![Your team: Bisi at $60 an hour and Tunde at $90, both online](docs/img/team.png)
 
 A case goes to an expert who is free, starting with the one you chose for that problem.
+
+From then on, your home page shows what needs you:
+
+![The founder's home page: $2.22 waiting for approval, today's limit, two experts online, and the first problem to fix](docs/img/home.png)
 
 ## How the month works
 
@@ -69,6 +75,8 @@ A case goes to an expert who is free, starting with the one you chose for that p
 The questions your AI can't answer are often the ones your product should. Fix the top one and you pay for fewer cases.
 
 ## Why an expert can't drag it out
+
+![Try to overcharge: David stays on a call for nine minutes, but the pay stops at the four-minute limit, $6.67](docs/img/limit.png)
 
 - **A limit for each kind of problem.** The AI sorts the problem before anyone is paged. At $100 an hour, a transfer on hold can cost at most $4.17 by chat and $6.67 by call. Only that much is locked, so the contract can't pay more.
 - **Chat first.** Every case starts as a chat. A call can start only after both sides have written, and only if both agree.
@@ -99,15 +107,13 @@ The first run takes about a minute. It creates its own testnet accounts, swaps f
 
 | Live | Mocked |
 |---|---|
-| Creating a company, inviting experts, and the customer chat on any website | The companies, the customers and their transfers. One-click fixes, such as releasing a transfer, only update this app |
+| Creating a company, inviting experts, and the customer chat on any website | The example companies, their people, portraits and transfers. One-click fixes, such as releasing a transfer, only update this app |
 | Several experts at once, each with their own Stellar account, rate and pay | Without a bot or model connected, answers come from keyword matching, not an AI model |
 | Chat with photos, which can become a voice call (WebRTC) | |
 | Escrow for calls (per second, timed by the ledger clock) and chats (per word, count signed by both sides) | |
 | Monthly approval, hold, give back, and collect after the review time | |
 | Daily cap and agreed rate, enforced by the contract | |
 | The AI's x402 payment, settled by the public x402.org facilitator | |
-
-Every person and company here is made up, and the portraits are AI-generated.
 
 ## What it doesn't do yet
 

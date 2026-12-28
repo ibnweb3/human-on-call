@@ -1,6 +1,6 @@
 # The test run, with full transaction IDs
 
-28 December 2026, on https://human-on-call.ibnweb3lab.workers.dev, with the chat on a separate page for a made-up company, Kola Pay. A script played the founder, both experts and both customers. All money is testnet USDC.
+28 December 2026, on https://human-on-call.ibnweb3lab.workers.dev, with the chat on a separate page for a made-up company, Kola Pay. A script played the founder, both experts and both customers, and the call carried a test sound. All money is testnet USDC.
 
 - Contract: `CDKFZHUAPWJVNOMAEU3EJLCE4YZKHT5HK73LVNFJTD2D2UO36LZF55UQ`
 - Bisi's account: [`GAMZW5FYL5I6LF3N2SZLH7KB3NBXCPEXVCGP7HCUTVJKZCDRK5XRZ6C2`](https://stellar.expert/explorer/testnet/account/GAMZW5FYL5I6LF3N2SZLH7KB3NBXCPEXVCGP7HCUTVJKZCDRK5XRZ6C2)
