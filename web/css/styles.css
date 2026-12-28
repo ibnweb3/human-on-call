@@ -341,6 +341,10 @@ textarea { width: 100%; padding: 8px 11px; border: 1px solid #a5a299; border-rad
 .bar { height: 10px; margin: 6px 0; border-radius: 8px; background: var(--soft); overflow: hidden; }
 .bar i { display: block; height: 100%; min-width: 2px; background: #b3a98f; transform-origin: 0 50%; transition: transform .2s; }
 .bar.ours i { background: var(--mine); }
+.tech ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tech li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.tech li b { font-size: 15px; }
+.tech li a { margin-top: auto; padding: 4px 0; }
 .verdict { margin-top: 10px; font-size: 18px; font-weight: 700; letter-spacing: -.02em; color: var(--mine); }
 .steps { display: grid; align-content: start; min-height: 196px; margin-top: 10px; }
 .steps button { position: relative; display: block; padding: 8px 14px; border: 0; border-left: 3px solid var(--line-strong); background: none; text-align: left; color: var(--muted); transition: border-color .2s, color .2s; }
@@ -544,6 +548,7 @@ body:is([data-view="company"], [data-view="setup"]) .hero { display: none; }
   .msg { padding: 6px 9px; }
   .msg:nth-child(odd) { margin-left: 4px; }
   .stage-box { padding: 16px 14px 10px; }
+  .tech ul { grid-template-columns: minmax(0, 1fr); }
   .days { gap: 4px; }
   .jar-row { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; }
   .week { gap: 5px; }

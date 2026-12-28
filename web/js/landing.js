@@ -116,20 +116,22 @@ function playMonth() {
 
 // Our own test run on the live site, with test USDC. Every ID is in docs/test-run.md.
 const TX = {
-  rate: 'd616313847d5c5259537e0283dde6c57099920541b7329b9414038475a5216ff',
-  chat: '6e988aeef526133ca0c806fc64424761fc6cd938966351acc534ec9e65c89ae2',
-  call: 'b750dcd1348c0a6b1242deffff565c1485d6d6c8367b221da04980b2ac8864d6',
-  paid: '5680fd13776b3509e3e2fc80c6a73363709a73735956937d02a526d38a27e9c9',
+  rate: 'cfe14c333e7785f0483aac55cd3c5f3e94e0ef2c8ce4cbe735e60e3c7bb05c99',
+  page: '2b9f3dfe9603aaf6b4bd416aa0032bcdd7ac554e11e4b2f03517a2a801e5ec9f',
+  chat: 'fce209b92c772597902b6f37c565ec93a3131f32ee845fc8af53b10201cf61b5',
+  call: '50d16b94cfa25e1fdc7d78d0f42ae4c312bb514564481f76e032be25b517c869',
+  paid: '64cc074f97b52030cba4f961bed12825e39f7610deb407e63543c02050cc0b1f',
 };
 const link = (id, label) => `<a href="${txLink(TX[id])}" target="_blank" rel="noopener">${label}</a>`;
 const RUN = { per: 'word', perHour: 60, maxUnits: 100 };
-const chatPay = cost(28, RUN);
-const callPay = cost(30, { ...RUN, per: 'second', maxUnits: 240 });
-const COINS = 12; // ten cents each: seven for the chat, five for the call
+const [WORDS, SECS] = [31, 35];
+const chatPay = cost(WORDS, RUN);
+const callPay = cost(SECS, { ...RUN, per: 'second', maxUnits: 240 });
+const COINS = 14; // about ten cents each: eight for the chat, six for the call
 const jar = () => {
   const coins = Array.from({ length: COINS }, (_, i) => {
     const row = Math.floor(i / 4);
-    return `<ellipse class="coin" cx="${55 + (i % 4) * 26 + (row % 2) * 4}" cy="${170 - row * 25}" rx="12" ry="12" fill="${i < 7 ? '#0a58bd' : '#8fb3e3'}"/>`;
+    return `<ellipse class="coin" cx="${55 + (i % 4) * 26 + (row % 2) * 4}" cy="${170 - row * 25}" rx="12" ry="12" fill="${i < 8 ? '#0a58bd' : '#8fb3e3'}"/>`;
   }).join('');
   return `<svg class="jar" viewBox="0 0 190 200" aria-hidden="true"><rect x="28" y="38" width="134" height="150" rx="26" fill="#fff"/>${coins}
     <rect class="lid" x="40" y="18" width="110" height="24" rx="8" fill="#171716"/></svg>`;
@@ -138,13 +140,13 @@ const key = (color, what, amount, id) => `<p class="key-line"><i style="backgrou
 
 const STEPS = [
   ['You set the rate.', '$50 an hour or $1,000, it’s your deal. It starts when your expert accepts it.', () => `
-    <div class="tag-card"><p>Kola Shoes offered Bisi</p><p class="huge num">$60 <span>an hour</span></p><span class="stamp">Accepted</span></div>
+    <div class="tag-card"><p>Kola Pay offered Bisi</p><p class="huge num">$60 <span>an hour</span></p><span class="stamp">Accepted</span></div>
     <p class="small">${link('rate', 'See it on Stellar')}</p>`],
   ['Earnings add up.', 'Each case goes on your expert’s balance, locked on Stellar so they know it’s there.', () => `
     <div class="jar-row">${jar()}<div class="stack"><p>Bisi’s balance</p><p class="huge num" data-count="${chatPay + callPay}">${usd(chatPay + callPay)}</p>
-    ${key('#0a58bd', 'Chat, 28 words', usd(chatPay), 'chat')}${key('#8fb3e3', 'Call, 30 seconds', usd(callPay), 'call')}</div></div>`],
+    ${key('#0a58bd', `Chat, ${WORDS} words`, usd(chatPay), 'chat')}${key('#8fb3e3', `Call, ${SECS} seconds`, usd(callPay), 'call')}</div></div>`],
   ['You review and approve.', 'Read what they did, hold anything that looks wrong, and pay the rest in one click.', () => `
-    <div class="receipt"><p><b>Kola Shoes</b><span>Order never arrived</span></p><p><span>Chat, 28 words</span><span class="num">${usd(chatPay)}</span></p><p><span>Call, 30 seconds</span><span class="num">${usd(callPay)}</span></p>
+    <div class="receipt"><p><b>Kola Pay</b><span>Transfer on hold</span></p><p><span>Chat, ${WORDS} words</span><span class="num">${usd(chatPay)}</span></p><p><span>Call, ${SECS} seconds</span><span class="num">${usd(callPay)}</span></p>
       <p class="total"><b>To Bisi</b><b class="num">${usd(chatPay + callPay)}</b></p><span class="stamp">Paid</span></div>
     <p class="small">${link('paid', 'See the payment on Stellar')}</p>`],
   ['Nobody gets stuck.', 'If you haven’t reviewed a month seven days after it ends, your expert can collect it.', () => `
@@ -253,6 +255,7 @@ const PARTS = {
   '.days': springIn('button', 'scale(.3)', { duration: 380, delay: 80, gap: 30 }),
   '.steps': springIn('button', 'translateX(-24px)', { duration: 420, delay: 60, gap: 90 }),
   '.why ol': springIn('li', 'translateX(-24px)', { duration: 420, delay: 60, gap: 110 }),
+  '.tech ul': springIn('li', 'translateY(18px)', { duration: 420, delay: 80, gap: 90 }),
   '.piles': springIn('.msg', 'translateY(-90px) scale(.8)', { duration: 440, delay: 80, gap: 130 }),
   '.site-art': springIn('.mini span, .mini-row', 'translateY(18px)', { duration: 420, delay: 120, gap: 120 }),
   '.stage-box': () => showStep(step),
@@ -295,6 +298,20 @@ export const HOME = `<div class="site-art" aria-hidden="true"><p><i></i><i></i><
   <div class="mini"><span>To approve<b>$41.20</b></span><span>This month<b>9 cases</b></span><span>Online<b>2 experts</b></span></div>
   <div class="mini-row"><i class="dot"></i>Bisi is chatting. Transfer on hold.</div>
   <div class="mini-row"><i class="dot"></i>Tunde is on a call. Possible fraud.</div></div>`;
+
+// ---------- What runs on Stellar ----------
+
+const CONTRACT = 'https://stellar.expert/explorer/testnet/contract/CDKFZHUAPWJVNOMAEU3EJLCE4YZKHT5HK73LVNFJTD2D2UO36LZF55UQ';
+const PROOF = [
+  ['Soroban smart contract', 'Locks the money before an expert starts, and stops at the limits you set.', `<a href="${CONTRACT}" target="_blank" rel="noopener">See the contract</a>`],
+  ['x402', 'Lets your AI pay $0.10 to bring an expert in, by itself.', link('page', 'See the AI pay')],
+  ['USDC on Stellar', 'A digital dollar. It’s what your experts are paid in.', link('paid', 'See Bisi get paid')],
+  ['Soroban authorization', 'Your AI and your expert each sign only for their own part.', link('chat', 'See a chat they both signed')],
+];
+export const TECH = `<section class="play tech" aria-labelledby="tech-title">
+  <div class="stack"><h2 id="tech-title">Four parts of Stellar handle the money</h2>
+    <p>Each link opens the real record from our Kola Pay test run, made with test money.</p></div>
+  <ul>${PROOF.map(([name, job, proof]) => `<li><b>${name}</b><span>${job}</span>${proof}</li>`).join('')}</ul></section>`;
 
 // ---------- The whole lower page ----------
 

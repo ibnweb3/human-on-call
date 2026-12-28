@@ -1,14 +1,14 @@
 # Human on Call
 
 Expert support for young payment companies whose chatbot gets stuck.
-When a customer's transfer is frozen, your AI brings in an outside expert you've chosen, who is paid for the words and seconds they help, not for waiting.
-Once a month you read what they did and pay each expert with one click, in USDC on Stellar.
+Jenny, our example founder, runs one. When a customer's transfer is frozen, her chatbot brings in an outside expert she has chosen, who is paid for the words and seconds they help, not for waiting.
+Once a month she reads what they did and pays each expert with one click, in USDC on Stellar.
 
 **Try it now, with nothing to install: https://human-on-call.ibnweb3lab.workers.dev**
 
 ![The home page: a customer's chat on a phone, next to the expert's window with the same chat and what he has earned](docs/img/landing.png)
 
-It's for the founder of a young payment company that can't afford experts day and night. A transfer that freezes at 2am needs a person, not a chatbot. Those cases don't come all day, but a monthly salary runs all day. So an outside expert covers the nights and weekends, and you pay only for the help they give.
+It's for founders like Jenny, who can't afford experts day and night. A transfer that freezes at 2am needs a person, not a chatbot. Those cases don't come all day, but a monthly salary runs all day. So an outside expert covers the nights and weekends, and you pay only for the help they give.
 
 ![A month of expert support: most chairs are empty, and a salary pays for all of them](docs/img/month.png)
 
@@ -22,7 +22,7 @@ The customer pays nothing and never sees a wallet, a gas fee or a popup.
 
 ## One morning at Kola Pay
 
-On 28 December 2026 we ran two cases at once on the live site, for our example company, Kola Pay. One customer's transfer was stuck, so Bisi, the compliance specialist, chatted and then called. Another saw a payment they didn't make, which went to Tunde, the fraud specialist.
+On 28 December 2026 we ran two cases at once on the live site, for Jenny's company, Kola Pay, which is also an example. One customer's transfer was stuck, so Bisi, the compliance specialist, chatted and then called. Another saw a payment they didn't make, which went to Tunde, the fraud specialist.
 
 | ![The customer's side: Kola Pay's own page with the chat open during the call](docs/img/run-call.png) | ![Bisi's inbox: the conversation, what to do, and $0.78 earned so far](docs/img/run-expert.png) |
 |---|---|
@@ -46,12 +46,21 @@ The website, the contract and the payments are the ones you get when you try it,
 
 ## What it uses on Stellar
 
+Four technologies, each with one job. The new one for 2026 is **x402** ("Agents got wallets" on the event's '26 Mixtape): the company's AI pays to bring in help on its own.
+
 | Technology | What it does here | Code |
 |---|---|---|
 | **Soroban smart contract** | Holds the money. It checks the daily cap and the agreed rate, locks the most that problem can cost, and keeps what the expert earned safe until payday. A call is timed by the ledger clock. | [`lib.rs`](contracts/escrow/src/lib.rs) |
 | **x402** | How the AI pays. It sends $0.10 in USDC to page the expert, settled by the public x402.org facilitator. | [`x402-escalation.js`](server/x402-escalation.js) |
 | **USDC on Stellar** | Every case is locked and paid in Circle's testnet USDC. | [`setup.js`](server/setup.js) |
 | **Soroban authorization** | Who agreed to what. The AI's key signs for that one case, and a relayer pays the network fee. A contract can't read a chat, so the AI's key and the expert's key both sign the same word count. | [`stellar.js`](server/stellar.js) |
+
+Human on Call fits two directions from the event's Ideas tab, used here to pay people:
+
+- **Agent wallet with real limits.** The AI can open a paid case only with an expert whose rate the founder has agreed, and only inside a daily cap. The contract refuses anything else.
+- **Pay per token.** Pay is metered by the word in a chat and by the second on a call, for a person's help instead of an AI model's.
+
+It gets there with its own escrow contract, not with a smart account or MPP channels. The $0.10 x402 fee comes from the AI's own wallet and isn't counted in the daily cap.
 
 ## How a company uses it
 

@@ -5,7 +5,7 @@ import { CallAudio } from './webrtc.js';
 import { sampleId, shrink } from './photo.js';
 import { animate, bump, snapshot } from './motion.js';
 import { countWords } from './words.js';
-import { drawPlay, drawQuestions, fillPlay, HOME, PILES, startLanding } from './landing.js';
+import { drawPlay, drawQuestions, fillPlay, HOME, PILES, startLanding, TECH } from './landing.js';
 import {
   addRow, clampField, drawForm, fillFields, loadSetup, PLACES, removeRow, setField, setupForm, STEPS, usePaymentProblems,
 } from './setup.js';
@@ -734,7 +734,7 @@ const drawMore = () => `${drawPlay(esc(expertFirst()), config.company.cases[0])}
     <li><b>Invite your experts.</b> Agree a rate with each one. They get a private inbox.</li>
     <li><b>Connect your website.</b> Your customers chat there, and you see everything here.</li></ol>
   <p>${config.setup ? '<a class="btn main" href="#company" data-ctab="home">Open your home page</a>' : '<a class="btn main" href="#setup">Create your company</a>'} <a class="btn" href="#company" data-ctab="home" ${config.setup ? 'hidden' : ''}>Look around first</a></p>
-  <p class="small muted">Payments here are real transactions on Stellar’s test network, using test USDC.</p></div>`;
+  <p class="small muted">Payments here are real transactions on Stellar’s test network, using test USDC.</p></div>${TECH}`;
 
 // ---------- Drawing ----------
 
