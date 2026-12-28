@@ -15,7 +15,8 @@
 - `contracts/escrow/src/lib.rs`: the contract. `test.rs` has its 26 tests.
 - `server/app.js`: the app, without knowing where it runs. `server/index.js` runs it with Node, `cloudflare/worker.js` on Cloudflare.
 - `server/files.js`: saved data. Files on a computer, Durable Object storage on Cloudflare.
-- `server/space.js`: one company's desk: settings, chats, expert, payments, private keys. `spaces.js` finds it by ID.
+- `server/space.js`: one company: settings, chats, team, payments, private links. `spaces.js` finds it by ID.
+- `server/seat.js`: one expert: their own Stellar account, rate, pay and current case. `pickSeat` decides who gets a case.
 - `server/company.js`: turns the setup form into settings. `company.json` is only the sample company.
 - `server/kits.js`: keeps testnet accounts ready, so a new company doesn't wait for its expert and AI wallet.
 - `server/call-desk.js`: call state and who can do what. No network code, so it is tested offline.
@@ -26,9 +27,9 @@
 - `server/history.js`: finished cases with their conversation, for the founder's page.
 - `server/chats.js`: one private chat per visitor, and the handover ticket.
 - `server/x402-escalation.js`: the paid paging endpoint and the AI's wallet.
-- `web/widget.js`: the one-line embed. `web/example.html` is a sample company page that uses it.
+- `web/widget.js`: puts the customer chat on a website. `web/example.html` is a sample company page that uses it.
 - `server/setup.js`: creates accounts, USDC and the contract. Safe to run twice.
-- `web/js/`: `app.js` draws the screens, `setup.js` is the setup form, `webrtc.js` is the audio, `motion.js` animates what is new on screen, `photo.js` shrinks photos, `stellar-client.js` talks to the server.
+- `web/js/`: `app.js` draws the screens, `setup.js` is the steps for creating a company, `landing.js` is the lower home page, `webrtc.js` is the audio, `motion.js` animates what is new on screen, `photo.js` shrinks photos, `stellar-client.js` talks to the server.
 
 Views: `/` shows both sides, `/#customer`, `/#expert`, `/#company` and `/#setup` show one. A private link adds `/ID/KEY`. `/widget` is the page inside the embed.
 
@@ -58,7 +59,7 @@ cp target/wasm32v1-none/release/human_on_call_escrow.wasm human_on_call.wasm
 - Amounts are integers with 7 decimals in the contract and dollars in the server and UI. Convert only with `toUnits` and `toDollars`.
 - Internal ticket facts and other visitors' calls must never reach a visitor's browser. See `visitorView` in `server/space.js`.
 - Every case starts as a chat. A call needs both sides to have written and to agree. See `offerCall` and `answerCall` in `server/call-desk.js`.
-- Each company has an owner key (setup and pay) and a staff key (the inbox). An expert must never be able to approve pay. See `forOwner` in `server/space.js`.
+- Each company has an owner key (setup and pay), and each expert has a key for their own inbox. An expert must never see another expert's cases or pay. An expert must never be able to approve pay. See `forOwner` in `server/space.js`.
 - Nothing may cross from one company's space to another.
 - Visitors never see the rate or what an expert earned.
 - Pay limits come from the company's own `cases`, never from the bot, the page or the expert.

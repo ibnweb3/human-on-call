@@ -829,7 +829,7 @@ function openStep(n) {
   setupStep = n;
   if (currentView() !== 'setup') return; // a link that also changes the page
   render();
-  $('#setup-form h2').focus({ preventScroll: true });
+  $('#setup-form h2')?.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
 

@@ -1,14 +1,14 @@
-# Add Human on Call to your product
+# Connect your website, bot or code
 
-## The widget
+## The customer chat
 
-Copy your line from **Add it to your site** (`/#setup`). For signed-in customers you can add who they are:
+Copy your line from the last step of [creating your company](https://human-on-call.ibnweb3lab.workers.dev/#setup). For signed-in customers you can add who they are:
 
 ```html
 <script src="https://YOUR-SERVER/widget.js?c=YOUR-ID" data-name="Ada" data-reference="ORDER-12" async></script>
 ```
 
-If your site sets a Content-Security-Policy, allow your server in `script-src` and `frame-src`. Voice calls need your page to be on `https://` (or `localhost`), because browsers block the microphone otherwise.
+If your site sets a Content-Security-Policy, allow your server in `script-src` and `frame-src`. To try it without your own site, open `/example.html`. Voice calls need your page to be on `https://` (or `localhost`), because browsers block the microphone otherwise.
 
 | From your code | What it does |
 |---|---|
@@ -67,6 +67,6 @@ It prints your address. Later changes only need `npm run online`. Pages are plai
 - Keep the private links private. The owner's link can approve pay, and the expert's link opens the inbox.
 - On your own server, `DATA_DIR`: a folder that survives restarts. Companies, their keys and saved conversations live there.
 - The secrets in `.env` can be set as environment variables instead.
-- `ALLOWED_SITES`: the websites that may show the widget, separated by spaces.
+- `ALLOWED_SITES`: the websites that may show the chat, separated by spaces.
 - Run it behind `https://`, with WebSockets allowed on `/ws`.
 - Conversations with an expert are saved in Cloudflare's storage, or in `DATA_DIR` on your own server, so say so in your privacy notice.

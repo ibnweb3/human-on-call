@@ -1,4 +1,4 @@
-// Human on Call widget. Add it to any page:
+// The customer chat of a Human on Call company. Connect a website with:
 //   <script src="https://YOUR-SERVER/widget.js?c=YOUR-ID" async></script>
 // Copy yours from the setup page. Optional, for a signed-in customer: data-name, data-reference.
 //
