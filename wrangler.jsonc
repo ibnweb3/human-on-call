@@ -9,6 +9,7 @@
     "binding": "ASSETS",
     "run_worker_first": ["/widget.js", "/widget", "/ws", "/health"]
   },
+  "ai": { "binding": "AI" },
   "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "Desk" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Desk"] }],
   "observability": { "enabled": true }

@@ -2,7 +2,7 @@
   "name": "human-on-call",
   "version": "0.1.0",
   "private": true,
-  "description": "Support widget: your AI answers first, then hands over to a specialist paid in USDC on Stellar, by the second or by the word",
+  "description": "Expert support for payment companies whose chatbot gets stuck. Experts are paid for the help they give, in USDC on Stellar",
   "type": "module",
   "license": "MIT",
   "engines": {

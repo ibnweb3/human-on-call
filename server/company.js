@@ -40,7 +40,7 @@ export function buildCompany(setup, { several = false } = {}) {
   const usual = ['Ask one clear question first.', 'Answer it, then check they\u2019re happy.'];
   const answered = setup.articles.filter((a) => a.q && a.a);
   return {
-    name, label, color, expert,
+    name, label, color, expert, several,
     greeting: `Hi! I'm the ${name} assistant. What can I help with?`,
     suggestions: [...setup.problems.slice(0, 2).map((p) => p.title), ...answered.slice(0, 2).map((a) => a.q)],
     articles: [

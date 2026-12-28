@@ -108,7 +108,8 @@ The first run takes about a minute. It creates its own testnet accounts, swaps f
 | Live | Mocked |
 |---|---|
 | Creating a company, inviting experts, and the customer chat on any website | The example companies, their people, portraits and transfers. One-click fixes, such as releasing a transfer, only update this app |
-| Several experts at once, each with their own Stellar account, rate and pay | Without a bot or model connected, answers come from keyword matching, not an AI model |
+| The AI that answers first: OpenAI’s open model `gpt-oss-120b`, run by Cloudflare, told to use only the company’s own answers | Past the free daily limit, or on your own computer with no model connected, answers come from keyword matching, not an AI model |
+| Several experts at once, each with their own Stellar account, rate and pay | |
 | Chat with photos, which can become a voice call (WebRTC) | |
 | Escrow for calls (per second, timed by the ledger clock) and chats (per word, count signed by both sides) | |
 | Monthly approval, hold, give back, and collect after the review time | |

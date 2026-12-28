@@ -21,7 +21,7 @@
 - `server/kits.js`: keeps testnet accounts ready, so a new company doesn't wait for its expert and AI wallet.
 - `server/call-desk.js`: call state and who can do what. No network code, so it is tested offline.
 - `server/stellar.js`: reads, auth-entry signing and sending. The relayer pays fees.
-- `server/assistant.js`: the AI that answers first (your bot, a model, or keyword matching).
+- `server/assistant.js`: the AI that answers first (your bot, a model, Cloudflare’s model, or keyword matching).
 - `web/js/words.js`: what counts as a paid word. The server bills with it and the screen shows it.
 - `web/js/pay.js`: the price of a case. The same rule as `price` in the contract.
 - `server/history.js`: finished cases with their conversation, for the founder's page.

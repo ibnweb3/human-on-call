@@ -67,6 +67,18 @@ test('a model can answer; a broken one offers a person instead', async () => {
   assert.equal(broken.handoff, true);
 });
 
+test('on Cloudflare its own model answers, and keywords take over when it cannot', async () => {
+  const chat = { messages: [{ from: 'customer', text: 'My transfer is stuck' }], customer: {} };
+  const asked = [];
+  const ask = (content) => makeAssistant({ company, env: { AI: { run: async (...args) => { asked.push(args); return { choices: [{ message: { content } }] }; } } } })(chat);
+  assert.deepEqual(await ask('{"reply":"David can help","handoff":true,"reason":"Stuck","case":"hold"}'), { reply: 'David can help', handoff: true, reason: 'Stuck', case: 'hold' });
+  assert.deepEqual(asked[0][1].response_format.json_schema.schema.properties.case.enum, company.cases.map((c) => c.id));
+  const byKeywords = await makeAssistant({ company })(chat);
+  for (const bad of ['', 'not json', '{"reply":" "}']) assert.deepEqual(await ask(bad), byKeywords);
+  const used = makeAssistant({ company, env: { AI: { run: async () => { throw new Error('daily limit reached'); } } } });
+  assert.deepEqual(await used(chat), byKeywords);
+});
+
 test('the assistant sorts problems into the company\u2019s cases', async () => {
   const ask = makeAssistant({ company });
   const sort = async (text) => (await ask({ messages: [{ from: 'customer', text }] })).case;

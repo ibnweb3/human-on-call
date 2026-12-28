@@ -25,7 +25,7 @@ The setup page writes these for you. `company.json` holds the sample company in 
 - `maxWords` and `maxCallSecs`: the most a chat or a call can be paid for, at your agreed hourly rate. Only that much is locked.
 - `steps`: what the specialist should do.
 - `action`: an optional one-click fix. In this demo it only updates the app.
-- `keywords`: how the built-in helper spots it. A model or your own bot picks the `case` itself.
+- `keywords`: how the built-in helper spots it. A model is shown them as examples and picks the `case` itself.
 
 Problems from the setup page get the ids `p1`, `p2` and so on. Anything unknown becomes `other`, with a low limit.
 
@@ -45,9 +45,11 @@ Answer within 15 seconds:
 
 `handoff: true` offers a chat with the specialist. `case` is an `id` from `cases`, and sets the pay limit. The specialist sees `reason` and the conversation before accepting. If your bot fails, the customer is offered the specialist instead.
 
-## Any OpenAI-compatible model
+## A model
 
-The quickest is a free Groq key from https://console.groq.com/keys: put it in `.env` as `AI_API_KEY` and restart. It uses `openai/gpt-oss-120b`.
+**On Cloudflare there is nothing to set up.** `gpt-oss-120b` answers, as it does on the live site. The free plan covers about 400 answers a day for your whole Cloudflare account. Past that, or if the model takes longer than 8 seconds, keyword matching answers instead.
+
+**Anywhere else,** the quickest is a free Groq key from https://console.groq.com/keys: put it in `.env` as `AI_API_KEY` and restart. It uses `openai/gpt-oss-120b`.
 
 For any other provider, also set `AI_BASE_URL` (ending in `/v1`) and `AI_MODEL`. The model must support JSON replies. It is told to take facts only from the answers the company wrote.
 

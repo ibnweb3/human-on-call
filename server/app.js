@@ -1,6 +1,7 @@
 // The app itself, without knowing where it runs. index.js runs it on a computer with Node,
 // cloudflare/worker.js runs it on Cloudflare.
 import express from 'express';
+import { whoAnswers } from './assistant.js';
 import { inData } from './files.js';
 import { openKits } from './kits.js';
 import { openSpaces } from './spaces.js';
@@ -43,7 +44,7 @@ export function openApp({ env, sample, widget, endpoint, reach = fetch }) {
     } catch { /* the site hides where it is, which is fine */ }
     res.send(code.replace('const SPACE = {};', () => `const SPACE = ${JSON.stringify(space.button()).replaceAll('<', '\\u003c')};`));
   });
-  app.get('/health', (_req, res) => res.json({ ok: true }));
+  app.get('/health', (_req, res) => res.json({ ok: true, ai: whoAnswers(env) }));
 
   const send = (ws, message) => ws.send(JSON.stringify(message));
 
