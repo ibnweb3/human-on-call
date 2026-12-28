@@ -50,7 +50,7 @@ const EXPERT = `<svg viewBox="0 0 64 46" aria-hidden="true"><path d="M14 46c0-12
 
 const drawMonth = () => `<section class="play" aria-labelledby="month-title">
   <div class="stack"><h2 id="month-title">The problem with paying by the month</h2>
-    <p>Some questions need an expert: a transfer on hold, a medical bill, a contract. They don’t come all day, but a monthly salary runs all day.</p>
+    <p>A frozen transfer or a payment nobody recognises needs an expert, not a chatbot. Those don’t happen all day, but a monthly salary runs all day.</p>
     <p>Every empty chair is a day you paid for and nobody needed help. Tap a day to add a case, and put in your own numbers.</p>
     ${slider('salary', 'Expert’s monthly salary', 500, 8000, 100)}
     ${slider('rate', 'Or their hourly rate', 10, 300, 5)}
@@ -254,10 +254,7 @@ const PARTS = {
   '.steps': springIn('button', 'translateX(-24px)', { duration: 420, delay: 60, gap: 90 }),
   '.why ol': springIn('li', 'translateX(-24px)', { duration: 420, delay: 60, gap: 110 }),
   '.piles': springIn('.msg', 'translateY(-90px) scale(.8)', { duration: 440, delay: 80, gap: 130 }),
-  '.site-art': (box) => {
-    $('.code-line', box).animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }], { duration: 1100, delay: 200, easing: 'steps(26)', fill: 'backwards' });
-    $('.pop-in', box).animate([{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 420, delay: 1400, easing: SPRING, fill: 'backwards' });
-  },
+  '.site-art': springIn('.mini span, .mini-row', 'translateY(18px)', { duration: 420, delay: 120, gap: 120 }),
   '.stage-box': () => showStep(step),
   '.bills': (box) => {
     $$('.bar i', box).forEach((el, i) => el.animate([{ transform: 'scaleX(0)' }, { transform: el.style.transform }], { duration: 800, delay: 150 + i * 180, easing: EASE, fill: 'backwards' }));
@@ -293,8 +290,11 @@ const PILED = [
 export const PILES = `<div class="piles" role="img" aria-label="Example messages in three piles: four about transfers on hold, two about paying the wrong person, one about a payment the customer didn’t make">
   ${PILED.map(([problem, messages]) => `<div class="pile"><p class="pile-name"><b>${problem}</b></p>${messages.map((m) => `<p class="msg">${m}</p>`).join('')}</div>`).join('')}</div>`;
 
-export const SITE = `<div class="site-art" aria-hidden="true"><p><i></i><i></i><i></i></p>
-  <code class="code-line">&lt;script src="…/widget.js"&gt;</code><b></b><b></b><b></b><span class="pop-in">Need help?</span></div>`;
+// The founder's home page, small. The figures are examples.
+export const HOME = `<div class="site-art" aria-hidden="true"><p><i></i><i></i><i></i><span>Example</span></p>
+  <div class="mini"><span>To approve<b>$41.20</b></span><span>This month<b>9 cases</b></span><span>Online<b>2 experts</b></span></div>
+  <div class="mini-row"><i class="dot"></i>Bisi is chatting. Transfer on hold.</div>
+  <div class="mini-row"><i class="dot"></i>Tunde is on a call. Possible fraud.</div></div>`;
 
 // ---------- The whole lower page ----------
 

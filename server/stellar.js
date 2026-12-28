@@ -85,7 +85,11 @@ export const arg = {
   ids: (list) => xdr.ScVal.scvVec(list.map((n) => nativeToScVal(n, { type: 'u64' }))),
 };
 
-export function buildTx(account, ops, { maxTime, fee = BASE_FEE }) {
+// The most we bid per transaction. Stellar charges only what is needed, so a high bid costs
+// nothing on a quiet day and still gets through on a busy one.
+const MAX_BID = String(Number(BASE_FEE) * 100);
+
+export function buildTx(account, ops, { maxTime, fee = MAX_BID }) {
   const builder = new TransactionBuilder(account, {
     fee, networkPassphrase: PASSPHRASE, timebounds: { minTime: 0, maxTime },
   });
@@ -247,6 +251,8 @@ export function escrow(env) {
     /** The company offers an hourly rate and David accepts that exact amount. */
     offerRate: (perHour) => run(['treasury'], 'offer_rate', arg.address(address.david), arg.i128(toUnits(perHour))),
     acceptRate: (perHour) => run(['david'], 'accept_rate', arg.address(address.david), arg.i128(toUnits(perHour))),
+    /** No new cases. Anything already earned can still be approved or collected. */
+    endDeal: () => run(['treasury'], 'end_agreement', arg.address(address.david)),
     getDeal: async () => {
       const d = await view(contractId, 'get_expert', arg.address(address.david));
       return { perHour: toDollars(d.per_hour), offered: toDollars(d.offered), pending: toDollars(d.pending) };

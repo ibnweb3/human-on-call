@@ -15,7 +15,7 @@ const FINISH_SECS = 600; // unpaid time to finish a call after its limit, so nob
 
 const IDLE = {
   phase: 'idle', ticket: null, source: null, perHour: 0, caseId: null, callId: null, deposit: 0, startTx: null, endTx: null, receipt: null,
-  messages: [], words: 0, cleared: false, callOffer: null, joinedAt: 0, chatPart: null, solved: null, note: null, disputed: false, disputeTx: null, summon: null, error: null,
+  messages: [], words: 0, cleared: false, callOffer: null, askedAt: 0, joinedAt: 0, chatPart: null, solved: null, note: null, disputed: false, disputeTx: null, summon: null, error: null,
 };
 const MAX_MESSAGES = 100;
 const MAX_PHOTO_CHARS = 400_000; // about 300 KB
@@ -123,6 +123,7 @@ export class CallDesk {
       this.save({ callId, caseId, perHour, source: this.call.source, mode: this.call.ticket.mode, case: this.call.ticket.case?.title, status: 'active', startTx: hash, startedAt: closedAt });
       this.timer = setTimeout(() => this.#timeout(), (maxSecs + (this.terms.per === 'second' ? FINISH_SECS : 10)) * 1000);
       this.timer.unref?.();
+      if (!chatPart) this.call.askedAt = this.call.messages.length; // everything before this is how the customer described it
       this.#set('CALL_ACCEPTED', { phase: 'active', caseId, callId, startTx: hash, deposit, joinedAt: this.call.messages.length });
     } catch (e) {
       // If this was a chat turning into a call, the chat is already settled. End there.
@@ -192,9 +193,8 @@ export class CallDesk {
 
   /** Keep the case for the founder: what the customer said, and the conversation without photos. */
   #file() {
-    const { caseId, ticket, messages } = this.call;
-    const joined = messages.findIndex((m) => m.from === 'expert'); // the problem is what they wrote before that
-    const said = messages.slice(0, joined < 0 ? undefined : joined).filter((m) => m.from === 'customer' && m.text).at(-1)?.text ?? ticket.reason ?? '';
+    const { caseId, ticket, messages, askedAt } = this.call;
+    const said = messages.slice(0, askedAt).filter((m) => m.from === 'customer' && m.text).at(-1)?.text ?? ticket.reason ?? '';
     this.save({
       callId: caseId, customer: ticket.customer, said,
       messages: messages.map(({ from, text, at }) => ({ from, at, text: text ?? 'Sent a photo (not saved)' })),

@@ -1,53 +1,87 @@
-// One company's own support desk: its settings, its expert, its customers' chats and its payments.
+// One company: its settings, its experts, its customers' chats and its payments.
 // Spaces share the contract and the test treasury. Nothing else crosses from one to another.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { makeAssistant } from './assistant.js';
-import { CallDesk, receiptFrom } from './call-desk.js';
 import { Chats } from './chats.js';
 import { buildCompany, cleanSetup } from './company.js';
+import { cost } from '../web/js/pay.js';
 import { openHistory } from './history.js';
-import { DAILY_CAP, FIRST_RATE } from './kits.js';
-import { escrow, explorer, usdcBalance } from './stellar.js';
-import { pager } from './x402-escalation.js';
+import { DAILY_CAP } from './kits.js';
+import { LEAD, openSeat, pickSeat } from './seat.js';
+import { explorer, escrow, usdcBalance } from './stellar.js';
 
 const token = (bytes) => randomBytes(bytes).toString('hex');
 const send = (ws, message) => ws.send(JSON.stringify(message));
 const sameText = (a, b) => timingSafeEqual(...[a, b].map((t) => createHash('sha256').update(String(t ?? '')).digest()));
+const MAX_EXPERTS = 4;
+const AWAY_MS = 20_000;
 const chatFor = ({ messages, thinking, handoff, customer }) => ({ messages, thinking, handoff: Boolean(handoff), customer });
 
 /**
- * @param saved   what openSpaces keeps on disk: { id, ownerKey, staffKey, setup, kit, site }
+ * @param saved   what openSpaces keeps on disk: { id, ownerKey, staffKey, setup, kit, site, team }
  * The other values are the same for every company: { env, sample, kits, tickets, endpoint, reach, callsFile, store }
  */
 export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, callsFile, store }) {
   const { id, ownerKey, staffKey } = saved;
-  let company = saved.setup ? buildCompany(saved.setup) : sample;
+  saved.team ??= []; // the experts invited after the first one
+  const several = () => saved.team.some((t) => !t.left);
+  const build = () => (saved.setup ? buildCompany(saved.setup, { several: several() }) : sample);
+  let company = build();
   const history = openHistory(callsFile);
   const clients = new Set();
   const sockets = () => [...clients].filter((c) => c.readyState === c.OPEN);
   const base = escrow(env); // the shared contract and treasury
-  let chain = null; // set once this company has its own accounts
-  let page = null;
+
+  // The first expert's name is on the setup page and their account is the company's first set of keys.
+  const lead = {
+    id: LEAD, key: staffKey,
+    get name() { return company.expert.name; },
+    get role() { return company.expert.role; },
+    get photo() { return company.expert.photo; },
+    get kit() { return saved.kit; },
+    set kit(kit) { saved.kit = kit; },
+  };
+  const seatFor = (who) => openSeat({
+    saved: who, env, store, history, endpoint, reach, onEvent, onMoney: sendTreasury,
+    takeKit: async () => {
+      // Everyone after the first uses the same AI wallet, so one daily cap covers the whole team.
+      if (who !== lead) await seats[0].claim();
+      const kit = await kits.take();
+      if (who !== lead) kit.BOT_SECRET = saved.kit.BOT_SECRET;
+      return kit;
+    },
+  });
+  const seats = [];
+  seats.push(seatFor(lead), ...saved.team.map(seatFor));
+  const seatById = (expertId) => {
+    const seat = seats.find((s) => s.id === (expertId ?? LEAD));
+    if (!seat) throw new Error('That expert could not be found.');
+    return seat;
+  };
+  const hired = () => seats.filter((s) => !s.saved.left);
+  const seatWith = (session) => seats.find((s) => s.desk.call.ticket?.session === session);
+  const online = (seat) => sockets().some((c) => c.seat === seat && ['both', 'expert'].includes(c.view));
 
   /** What a visitor may see: their own call without the internal facts, and nothing about anyone else's. */
   function visitorView(session, staff) {
-    const { ticket, source, summon, startTx, endTx, disputeTx, note, perHour, deposit, ...call } = desk.state();
-    if (!ticket || ticket.session !== session) return { phase: 'idle' };
+    const seat = seatWith(session);
+    if (!seat) return { phase: 'idle' };
+    const { ticket, source, summon, startTx, endTx, disputeTx, note, perHour, deposit, ...call } = seat.desk.state();
     const { title, action } = ticket.case;
-    const mine = { ...call, ticket: { id: ticket.id, mode: ticket.mode, case: { title, action } } };
+    const mine = { ...call, expert: seat.face(), ticket: { id: ticket.id, mode: ticket.mode, case: { title, action } } };
     if (staff) return mine; // the demo page plays both sides
     // What the specialist earns is between them and the company.
     const bare = (r) => r && { units: r.units, seconds: r.seconds };
     const { per, maxUnits, maxSecs } = call.terms;
     return { ...mine, terms: { per, maxUnits, maxSecs }, receipt: bare(call.receipt), chatPart: bare(call.chatPart) };
   }
-  function staffView() {
-    const state = desk.state();
+  function staffView(seat) {
+    const state = seat.desk.state();
     if (!state.ticket) return state;
     const { session, ...ticket } = state.ticket;
     return { ...state, ticket };
   }
-  const viewsFor = (ws) => ({ state: ws.staff ? staffView() : null, mine: visitorView(ws.session, ws.staff) });
+  const viewsFor = (ws) => ({ state: ws.seat ? staffView(ws.seat) : null, mine: visitorView(ws.session, Boolean(ws.seat)) });
 
   let assistant = makeAssistant({ company, env });
   const chats = new Chats({
@@ -57,104 +91,96 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     notify: (chat) => sockets().filter((c) => c.session === chat.session).forEach((c) => send(c, { type: 'CHAT', chat: chatFor(chat) })),
   });
 
-  const RING_MS = 120_000;
-  const AWAY_MS = 20_000;
-  let ringTimer;
+  function onEvent(seat, event, state, session) {
+    if (event === 'CALL_SETTLED') {
+      const kind = state.ticket.mode === 'chat' ? 'Chat' : 'Call';
+      chats.finish(session, state.messages, `${kind} with ${seat.name} ended. You paid nothing.`, seat.face());
+    }
+    if (event === 'CALL_DECLINED' || event === 'CALL_UNANSWERED') {
+      declined.set(session, seat.id);
+      chats.finish(session, null, `${seat.name} can\u2019t answer right now. You can try again, or keep writing here.`);
+    }
+    // Everyone else only needs to hear about it when this expert's screen changes.
+    sockets().filter((c) => c.seat === seat || c.session === session).forEach((c) => send(c, { type: event, ...viewsFor(c) }));
+    if (event !== 'MESSAGE') sendTeam();
+    if (['CALL_ACCEPTED', 'CALL_SETTLED', 'CALL_DISPUTED', 'INCOMING_CALL'].includes(event)) pushTreasury(seat);
+  }
 
-  let deal = { perHour: FIRST_RATE, offered: 0, pending: 0 }; // the agreed rate and what David is owed, read from the contract
-  const desk = new CallDesk({
-    chain: null,
-    rate: () => deal.perHour,
-    save: (row) => {
-      history.upsert(row);
-      sendTreasury();
-    },
-    notify: (event, state) => {
-      const session = state.ticket?.session ?? lastSession;
-      lastSession = session;
-      if (event === 'INCOMING_CALL') ringTimer = setTimeout(() => desk.cancel('CALL_UNANSWERED'), RING_MS);
-      else clearTimeout(ringTimer);
-      if (event === 'CALL_SETTLED') {
-        const kind = state.ticket.mode === 'chat' ? 'Chat' : 'Call';
-        chats.finish(session, state.messages, `${kind} with ${company.expert.name} ended. You paid nothing.`);
-      }
-      if (event === 'CALL_DECLINED' || event === 'CALL_UNANSWERED') {
-        chats.finish(session, null, `${company.expert.name} can\u2019t answer right now. You can try again, or keep writing here.`);
-      }
-      // Everyone else only needs to hear about it when the specialist's screen changes.
-      sockets().filter((c) => c.staff || c.session === session).forEach((c) => send(c, { type: event, ...viewsFor(c) }));
-      if (['CALL_ACCEPTED', 'CALL_SETTLED', 'CALL_DISPUTED', 'INCOMING_CALL'].includes(event)) pushTreasury();
-    },
-  });
-  let lastSession = null; // a cancelled call has no ticket left, but its visitor still needs telling
-
-  let treasury = { balance: null, expertBalance: 0, limits: { bot: { cap: DAILY_CAP, spent: 0 } }, deal };
-  /** The company reads the saved conversations. The specialist's page gets the same cases without them. */
+  let treasury = { balance: null, limits: { bot: { cap: DAILY_CAP, spent: 0 } } };
+  /** The company reads every saved conversation. An expert gets their own cases, without them. */
   function treasuryFor(ws) {
-    if (!(ws.staff || ws.owner)) return null;
-    const calls = history.rows();
-    return { ...treasury, ready: Boolean(chain), calls: ws.owner ? calls : calls.map(({ messages, ...row }) => row) };
+    if (!(ws.seat || ws.owner)) return null;
+    const { deal, balance, chain } = ws.seat ?? seats[0];
+    const calls = ws.owner ? history.rows() : ws.seat.rows().map(({ messages, ...row }) => row);
+    return { ...treasury, deal, expertBalance: balance, ready: Boolean(chain), calls };
   }
   function sendTreasury() {
-    sockets().filter((c) => c.staff || c.owner).forEach((c) => send(c, { type: 'TREASURY', treasury: treasuryFor(c) }));
+    sockets().filter((c) => c.seat || c.owner).forEach((c) => send(c, { type: 'TREASURY', treasury: treasuryFor(c) }));
   }
-  async function pushTreasury() {
+  /** Who works here and what each of them is doing now. Only the company sees this. */
+  const team = () => seats.map((s) => {
+    const { phase, ticket } = s.desk.call;
+    const live = ['ringing', 'connecting', 'active', 'settling'].includes(phase);
+    return {
+      id: s.id, ...s.face(), key: s.saved.key, left: Boolean(s.saved.left), online: online(s), ready: Boolean(s.chain), deal: s.deal,
+      live: live ? { phase, mode: ticket.mode, title: ticket.case.title, customer: ticket.customer, most: cost(s.desk.terms.maxUnits, s.desk.terms) } : null,
+    };
+  });
+  function sendTeam() {
+    sockets().filter((c) => c.owner).forEach((c) => send(c, { type: 'TEAM', team: team() }));
+  }
+  /** Read the balances again: the company's, and those of the experts whose money may have moved. */
+  async function pushTreasury(...changed) {
     try {
-      if (!chain) {
-        treasury = { ...treasury, balance: await usdcBalance(base.address.treasury) };
-        return sendTreasury();
-      }
-      const [balance, expertBalance, bot, agreed] = await Promise.all([
-        usdcBalance(chain.address.treasury), usdcBalance(chain.address.david), chain.getLimit('bot'), chain.getDeal(),
+      const [balance, bot] = await Promise.all([
+        usdcBalance(base.address.treasury), seats[0].chain?.getLimit('bot') ?? treasury.limits.bot, ...changed.map((s) => s.readMoney()),
       ]);
-      deal = agreed;
-      treasury = { balance, expertBalance, limits: { bot }, deal };
+      treasury = { balance, limits: { bot } };
       sendTreasury();
+      sendTeam();
     } catch (e) {
       console.error('Could not read the treasury:', e.message);
     }
   }
 
-  function connect() {
-    chain = escrow({ ...env, ...saved.kit });
-    desk.chain = chain;
-    page = pager({ secret: saved.kit.BOT_SECRET, endpoint, reach });
-  }
-  let claiming = null;
-  /** The first time money is involved, this company gets its own expert account and AI wallet. */
-  function claim() {
-    if (chain) return null;
-    claiming ??= (async () => {
-      saved.kit = await kits.take();
-      store();
-      connect();
-      await pushTreasury();
-    })().finally(() => { claiming = null; });
-    return claiming;
-  }
-
+  const declined = new Map(); // visitor session -> the expert who could not take their case
   const paging = new Map(); // visitor session -> their request that is still being paid for
 
-  /** The AI pays over x402 to page the specialist. If that payment fails, the support desk pays. */
-  async function request(session) {
+  /** Finds a free expert for this case, or says why there is none. */
+  function choose(ws, ticket) {
+    const { session } = ws;
+    // The home page shows the customer and the first expert side by side, so the case has to go to that one.
+    const here = ws.view === 'both' && ws.seat ? [ws.seat] : hired().filter(online);
+    if (!here.length) throw new Error('No specialist is online right now. Please try again later.');
+    const taken = new Set([...paging.values()].map((p) => p.seat));
+    const free = here.filter((s) => s.desk.free() && !taken.has(s));
+    if (!free.length) throw new Error(`${here.length > 1 ? 'Everyone' : here[0].first} is with another customer. Please try again in a few minutes.`);
+    return pickSeat(free, { named: company.cases.find((c) => c.id === ticket.case.id)?.expert, declined: declined.get(session) });
+  }
+
+  /** The AI pays over x402 to page an expert. If that payment fails, the support desk pays. */
+  async function request(ws) {
+    const { session } = ws;
     if (paging.has(session)) return;
     const ticket = chats.ticket(session);
-    if (!sockets().some((c) => c.staff && ['both', 'expert'].includes(c.view))) {
-      throw new Error('No specialist is online right now. Please try again later.');
-    }
+    const last = seatWith(session)?.desk;
+    if (last && !last.free()) throw new Error('You already have an expert.');
+    last?.reset();
+    const seat = choose(ws, ticket);
+    const { desk } = seat;
     const handoff = randomUUID();
-    const asked = { handoff, cancelled: false };
+    const asked = { handoff, seat, cancelled: false };
     paging.set(session, asked);
     try {
-      await claim();
+      await seat.claim();
       if (asked.cancelled) return;
-      tickets.set(handoff, { ticket, desk, payTo: chain.address.david });
-      await page(handoff);
+      tickets.set(handoff, { ticket, desk, payTo: seat.chain.address.david });
+      await seat.page(handoff);
     } catch (e) {
       if (asked.cancelled) return;
       if (e.refused) throw e;
       console.error(e.message);
-      if (!chain) throw new Error('The expert\u2019s account is not ready yet. Please try again in a minute.');
+      if (!seat.chain) throw new Error('The expert\u2019s account is not ready yet. Please try again in a minute.');
       const { phase, ticket: current } = desk.call;
       if (tickets.has(handoff)) await desk.escalate('support', ticket); // failed before we were even asked
       else if (phase === 'checking' && current.session === session) await desk.payFrom('support');
@@ -173,94 +199,124 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     paging.delete(session); // they may ask again right away
   }
 
-  // Which browser holds each end of the audio call. Signaling goes only to that browser.
-  const audioEnd = { customer: null, expert: null };
-
   /** Tell the other side that someone is writing. Never what they are writing. */
-  function showTyping(session, from) {
-    if (desk.call.phase !== 'active') return;
-    sockets().filter((c) => (from === 'expert' ? c.session === session : c.staff)).forEach((c) => send(c, { type: 'TYPING', from }));
+  function showTyping(seat, from) {
+    const { phase, ticket } = seat.desk.call;
+    if (phase !== 'active') return;
+    sockets().filter((c) => (from === 'expert' ? c.session === ticket.session : c.seat === seat)).forEach((c) => send(c, { type: 'TYPING', from }));
   }
 
   const forVisitor = {
     async ask({ session }, { text }) { await chats.ask(session, text); },
     async handOver({ session }, message) { chats.handOver(session, message); },
-    async request(ws) { await request(ws.session); },
+    async request(ws) { await request(ws); },
   };
-  // These also need the call on the desk to be the visitor's own.
+  // These need a case of the visitor's own. `seat` is the expert who has it.
   const forCaller = {
-    async cancel() { desk.cancel(); },
-    async hangUp() { await desk.end('customer'); },
-    async say(_ws, { text, photo }) { desk.say('customer', { text, photo }); },
-    async typing(ws) { showTyping(ws.session, 'customer'); },
-    async askCall(ws) { audioEnd.customer = ws; desk.offerCall('customer'); },
-    async answerCall(ws, { yes }) { if (yes) audioEnd.customer = ws; await desk.answerCall('customer', yes === true); },
-    async rate(_ws, { solved }) { await desk.verdict(solved === true); },
-    async reset() { desk.reset(); },
+    async cancel(_ws, _m, { desk }) { desk.cancel(); },
+    async hangUp(_ws, _m, { desk }) { await desk.end('customer'); },
+    async say(_ws, { text, photo }, { desk }) { desk.say('customer', { text, photo }); },
+    async typing(_ws, _m, seat) { showTyping(seat, 'customer'); },
+    async askCall(ws, _m, { desk, audioEnd }) { audioEnd.customer = ws; desk.offerCall('customer'); },
+    async answerCall(ws, { yes }, { desk, audioEnd }) { if (yes) audioEnd.customer = ws; await desk.answerCall('customer', yes === true); },
+    async rate(_ws, { solved }, { desk }) { await desk.verdict(solved === true); },
+    async reset(_ws, _m, { desk }) { desk.reset(); },
   };
+  // Here `seat` is the expert's own.
   const forStaff = {
-    async accept() { await desk.accept(); },
-    async offerCall(ws) { audioEnd.expert = ws; desk.offerCall('expert'); },
-    async takeCall(ws, { yes }) { if (yes) audioEnd.expert = ws; await desk.answerCall('expert', yes === true); },
-    async decline() { desk.cancel('CALL_DECLINED'); },
-    async settle() { await desk.end('expert'); },
-    async reply(_ws, { text }) { desk.say('expert', { text }); },
-    async expertTyping() { showTyping(desk.call.ticket?.session, 'expert'); },
-    async approve() { desk.approve(); },
-    async note(_ws, { caseId, text }) { rowsOf(caseId); desk.addNote(caseId, text); },
-    async acceptRate(ws, { perHour }) {
-      if (!chain) throw new Error('There is no rate offer to accept yet.');
-      await chain.acceptRate(amount(perHour, 1, 2000));
-      await done(ws, 'acceptRate');
+    async accept(_ws, _m, { desk }) { await desk.accept(); },
+    async offerCall(ws, _m, { desk, audioEnd }) { audioEnd.expert = ws; desk.offerCall('expert'); },
+    async takeCall(ws, { yes }, { desk, audioEnd }) { if (yes) audioEnd.expert = ws; await desk.answerCall('expert', yes === true); },
+    async decline(_ws, _m, { desk }) { desk.cancel('CALL_DECLINED'); },
+    async settle(_ws, _m, { desk }) { await desk.end('expert'); },
+    async reply(_ws, { text }, { desk }) { desk.say('expert', { text }); },
+    async expertTyping(_ws, _m, seat) { showTyping(seat, 'expert'); },
+    async approve(_ws, _m, { desk }) { desk.approve(); },
+    async note(_ws, { caseId, text }, seat) { rowsOf(seat.rows(), caseId); seat.desk.addNote(caseId, text); },
+    async acceptRate(ws, { perHour }, seat) {
+      if (!seat.chain) throw new Error('There is no rate offer to accept yet.');
+      await seat.chain.acceptRate(amount(perHour, 1, 2000));
+      await done(ws, 'acceptRate', seat);
     },
-    /** David agrees that a held case should not be paid. */
-    async giveBack(ws, { caseId }) {
-      await each(rowsOf(caseId, 'held'), async (id) => ({ pay: 'returned', payTx: (await chain.giveBack(id)).hash }));
-      await done(ws, 'giveBack');
+    /** They agree that a held case should not be paid. */
+    async giveBack(ws, { caseId }, seat) {
+      await each(rowsOf(seat.rows(), caseId, 'held'), async (id) => ({ pay: 'returned', payTx: (await seat.chain.giveBack(id)).hash }));
+      await done(ws, 'giveBack', seat);
     },
     /** The company did not review in time. The contract checks the date, not this server. */
-    async collect(ws) {
-      const due = history.rows().filter((r) => r.pay === 'pending' && r.reviewBy * 1000 < Date.now()).map((r) => r.callId);
+    async collect(ws, _m, seat) {
+      const due = seat.rows().filter((r) => r.pay === 'pending' && r.reviewBy * 1000 < Date.now()).map((r) => r.callId);
       if (!due.length) throw new Error('Nothing is ready to collect yet.');
-      await payAll(due, chain.collect);
-      await done(ws, 'collect');
+      await payAll(due, seat.chain.collect);
+      await done(ws, 'collect', seat);
     },
   };
+  /** The team changed, so what customers read about "your expert" may have too. */
+  function refreshCompany({ restart = false } = {}) {
+    company = build();
+    assistant = makeAssistant({ company, env });
+    chats.use(company, { restart });
+    store();
+    sockets().forEach((c) => send(c, { type: 'CONFIG', config: configFor(c) }));
+    sendTeam();
+  }
   // The company's page: its rate, its budget and its monthly review.
   const forOwner = {
     /** Everything on the setup page. Applies at once, on every website that has this company's line. */
     async saveSetup(ws, { setup }) {
       const restart = !saved.setup;
       saved.setup = cleanSetup(setup);
-      company = buildCompany(saved.setup);
-      assistant = makeAssistant({ company, env });
-      chats.use(company, { restart });
-      store();
-      sockets().forEach((c) => send(c, { type: 'CONFIG', config: configFor(c) }));
+      refreshCompany({ restart });
       send(ws, { type: 'ACTION_DONE', action: 'saveSetup' });
     },
+    /** Another expert gets a private link of their own. Their account is made when money is first involved. */
+    async invite(ws, { name, role }) {
+      if (!saved.setup) throw new Error('Create your company first.');
+      if (hired().length >= MAX_EXPERTS) throw new Error(`A company can have up to ${MAX_EXPERTS} experts for now.`);
+      const who = cleanSetup({ name: 'x', expert: { name, role } }).expert;
+      if (!who.name) throw new Error('Enter their name first.');
+      const added = { id: token(3), key: token(16), name: who.name, role: who.role || 'Support specialist' };
+      saved.team.push(added);
+      seats.push(seatFor(added));
+      refreshCompany();
+      send(ws, { type: 'ACTION_DONE', action: 'invite', who: added.name.split(' ')[0] });
+    },
+    /** No new cases for them. What they already earned stays theirs, and their link still opens their pay page. */
+    async letGo(ws, { expertId }) {
+      const seat = seatById(expertId);
+      if (seat.id === LEAD) throw new Error('Change the name on the setup page instead.');
+      if (!seat.desk.free()) throw new Error(`${seat.first} is with a customer. Try again when that case ends.`);
+      if (seat.chain) await seat.chain.endDeal();
+      seat.saved.left = true;
+      refreshCompany();
+      await done(ws, 'letGo', seat);
+    },
     async setCap(ws, { cap }) {
-      await claim();
-      await chain.setLimit('bot', { cap: amount(cap, 0, 500) });
+      await seats[0].claim();
+      await seats[0].chain.setLimit('bot', { cap: amount(cap, 0, 500) });
       await done(ws, 'setCap');
     },
-    async offerRate(ws, { perHour }) {
+    async offerRate(ws, { expertId, perHour }) {
+      const seat = seatById(expertId);
       const value = amount(perHour, 1, 2000);
-      if (value === deal.perHour && !deal.offered) throw new Error('That is already the agreed rate.');
-      await claim();
-      await chain.offerRate(value);
-      await done(ws, 'offerRate');
+      if (value === seat.deal.perHour && !seat.deal.offered) throw new Error('That is already the agreed rate.');
+      await seat.claim();
+      await seat.chain.offerRate(value);
+      await done(ws, 'offerRate', seat);
     },
     /** Pays exactly the cases the company was looking at, so nothing newer slips in. */
     async approvePay(ws, { cases }) {
       if (!Array.isArray(cases) || !cases.length) throw new Error('There is nothing to approve.');
-      await payAll([...new Set(cases)].flatMap((id) => rowsOf(id, 'pending', 'held').map((r) => r.callId)), chain.approve);
-      await done(ws, 'approvePay');
+      const rows = [...new Set(cases)].flatMap((id) => rowsOf(history.rows(), id, 'pending', 'held'));
+      const paid = new Set(rows.map((r) => seatById(r.expertId)));
+      for (const seat of paid) await payAll(rows.filter((r) => seatById(r.expertId) === seat).map((r) => r.callId), seat.chain.approve);
+      await done(ws, 'approvePay', ...paid);
     },
     async holdPay(ws, { caseId, reason }) {
       const why = String(reason ?? '').trim().slice(0, 300);
       if (!why) throw new Error('Say why, so the specialist can answer.');
-      await each(rowsOf(caseId, 'pending'), async (id) => { await chain.hold(id); return { pay: 'held', holdReason: why }; });
+      const rows = rowsOf(history.rows(), caseId, 'pending');
+      await each(rows, async (id) => { await seatById(rows[0].expertId).chain.hold(id); return { pay: 'held', holdReason: why }; });
       await done(ws, 'holdPay');
     },
   };
@@ -271,8 +327,8 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     return n;
   };
   /** The chat and call that make up a case, optionally only those with a given pay status. */
-  function rowsOf(caseId, ...pay) {
-    const rows = history.rows().filter((r) => r.caseId === caseId && r.status === 'settled' && (!pay.length || pay.includes(r.pay)));
+  function rowsOf(from, caseId, ...pay) {
+    const rows = from.filter((r) => r.caseId === caseId && r.status === 'settled' && (!pay.length || pay.includes(r.pay)));
     if (!rows.length) throw new Error(pay.length ? 'That case is not waiting for payment any more.' : 'That case could not be found.');
     return rows;
   }
@@ -287,18 +343,21 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
       batch.forEach((callId) => history.upsert({ callId, pay: 'paid', payTx: hash, paidAt: closedAt }));
     }
   }
-  async function done(ws, action) {
-    await pushTreasury();
-    if (ws.readyState === ws.OPEN) send(ws, { type: 'ACTION_DONE', action });
+  async function done(ws, action, ...changed) {
+    await pushTreasury(...changed);
+    if (ws.readyState === ws.OPEN) send(ws, { type: 'ACTION_DONE', action, who: changed.map((s) => s.first).join(' and ') });
   }
 
   function configFor(ws) {
-    const { name, suggestions, expert, cases } = company;
+    const { name, suggestions, cases } = company;
     return {
-      company: { name, suggestions, expert, cases: cases.map(({ title, maxWords, maxCallSecs }) => ({ title, maxWords, maxCallSecs })) },
+      company: {
+        name, suggestions, several: several(), expert: (ws.seat ?? seats[0]).face(), cases: cases.map(({ title, maxWords, maxCallSecs }) => ({ title, maxWords, maxCallSecs })),
+      },
       id,
       contractUrl: explorer.contract(base.contractId),
       // Only the company sees its own setup and the private link for its expert.
+      ...(ws.seat?.saved.left && { left: true }),
       ...(ws.owner && { setup: saved.setup ?? null, staffKey, site: saved.site ?? null }),
     };
   }
@@ -309,16 +368,23 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     const owning = ['company', 'setup'].includes(view);
     const wantsStaff = owning || ['both', 'expert'].includes(view);
     // The company's pages have their own key, so a specialist cannot approve their own pay.
-    const allowed = typeof key === 'string' && sameText(key, owning ? ownerKey : staffKey);
-    Object.assign(ws, { session, view, staff: wantsStaff && !owning && allowed, owner: owning && allowed });
+    const known = typeof key === 'string';
+    const seat = wantsStaff && !owning && known ? seats.find((s) => sameText(key, s.saved.key)) ?? null : null;
+    const owner = owning && known && sameText(key, ownerKey);
+    const allowed = Boolean(seat) || owner;
+    Object.assign(ws, { session, view, seat, owner });
     clients.add(ws);
-    send(ws, { type: 'JOINED', ...viewsFor(ws), chat: chatFor(chat), treasury: treasuryFor(ws), locked: wantsStaff && !allowed, config: configFor(ws) });
+    send(ws, { type: 'JOINED', ...viewsFor(ws), chat: chatFor(chat), treasury: treasuryFor(ws), team: owner ? team() : null, locked: wantsStaff && !allowed, config: configFor(ws) });
     if (treasury.balance === null && wantsStaff) pushTreasury();
+    sendTeam();
   }
 
   async function handle(ws, message) {
     const { type } = message;
     if (type === 'rtc') {
+      // Signaling goes only to the browser that holds the other end of this call.
+      const audioEnd = seats.find((s) => Object.values(s.audioEnd).includes(ws))?.audioEnd;
+      if (!audioEnd) return;
       const from = ws === audioEnd.customer ? 'customer' : ws === audioEnd.expert ? 'expert' : null;
       const target = from && Object.hasOwn(audioEnd, message.to) ? audioEnd[message.to] : null;
       if (target?.readyState === ws.OPEN) send(target, message);
@@ -327,53 +393,38 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     if (Object.hasOwn(forVisitor, type)) return forVisitor[type](ws, message);
     if (Object.hasOwn(forCaller, type)) {
       if (type === 'cancel') cancelPaging(ws.session);
-      if (desk.call.ticket?.session !== ws.session) {
+      const seat = seatWith(ws.session);
+      if (!seat) {
         if (type === 'cancel') return;
         throw new Error('This call has already ended.');
       }
-      return forCaller[type](ws, message);
+      return forCaller[type](ws, message, seat);
     }
     if (Object.hasOwn(forOwner, type)) {
       if (!ws.owner) throw new Error('Only the company can do that.');
       return forOwner[type](ws, message);
     }
     if (Object.hasOwn(forStaff, type)) {
-      if (!ws.staff) throw new Error('Only the specialist can do that.');
-      return forStaff[type](ws, message);
+      if (!ws.seat) throw new Error('Only the specialist can do that.');
+      return forStaff[type](ws, message, ws.seat);
     }
   }
 
   /** Someone closed their browser. After a short wait, stop the clock so nobody pays for silence. */
   function checkAway() {
-    const { phase, ticket } = desk.call;
-    if (!ticket) return;
-    const visitor = sockets().some((c) => c.session === ticket.session);
-    const specialist = sockets().some((c) => c.staff);
-    if (visitor && specialist) return;
-    if (['checking', 'ringing'].includes(phase)) desk.cancel();
-    if (phase === 'active') desk.end(visitor ? 'customer' : 'expert').catch((e) => console.error('Could not end the call:', e.message));
-  }
-
-  /** If the server stopped mid-way: settle a chat by its saved word count, or a call once its time limit has passed. */
-  async function recoverOpenCalls() {
-    for (const { callId, mode, source, words = 0 } of history.rows().filter((r) => r.status === 'active')) {
-      if (desk.call.callId === callId) continue;
-      try {
-        const { hash, closedAt } = await (mode === 'chat' ? chain.endChat(source, callId, words) : chain.claimTimeout(callId));
-        history.upsert({ callId, status: 'settled', endTx: hash, settledAt: closedAt, ...receiptFrom(await chain.getCall(callId)) });
-        await pushTreasury();
-      } catch (e) {
-        if (e.code === 10) history.upsert({ callId, status: 'settled', ...receiptFrom(await chain.getCall(callId)) });
-        else if (e.code === 11) setTimeout(recoverOpenCalls, 30_000).unref();
-        else console.error(`Could not settle call ${callId}:`, e.message);
-      }
+    for (const seat of seats) {
+      const { desk } = seat;
+      const { phase, ticket } = desk.call;
+      if (!ticket) continue;
+      const visitor = sockets().some((c) => c.session === ticket.session);
+      const specialist = sockets().some((c) => c.seat === seat);
+      if (visitor && specialist) continue;
+      if (['checking', 'ringing'].includes(phase)) desk.cancel();
+      if (phase === 'active') desk.end(visitor ? 'customer' : 'expert').catch((e) => console.error('Could not end the call:', e.message));
     }
   }
 
-  if (saved.kit) {
-    connect();
-    pushTreasury().then(recoverOpenCalls);
-  }
+  if (saved.kit) pushTreasury(...seats).then(() => seats.filter((s) => s.chain).forEach((s) => s.recover()));
 
   return {
     id,
@@ -381,11 +432,12 @@ export function openSpace(saved, { env, sample, kits, tickets, endpoint, reach, 
     handle,
     leave(ws) {
       clients.delete(ws);
-      for (const role of ['customer', 'expert']) if (audioEnd[role] === ws) audioEnd[role] = null;
+      for (const { audioEnd } of seats) for (const role of ['customer', 'expert']) if (audioEnd[role] === ws) audioEnd[role] = null;
+      if (ws.seat) sendTeam();
       setTimeout(checkAway, AWAY_MS).unref();
     },
-    openCase: () => !desk.free() || history.rows().some((r) => r.status === 'active'),
-    busy: () => sockets().length > 0 || desk.call.phase !== 'idle' || claiming !== null,
+    openCase: () => seats.some((s) => !s.desk.free()) || history.rows().some((r) => r.status === 'active'),
+    busy: () => sockets().length > 0 || seats.some((s) => s.desk.call.phase !== 'idle' || s.claiming()),
     button: () => ({ id, label: company.label, color: company.color }),
     /** A website loaded this company's line, so tell the company it works. */
     seen(host) {

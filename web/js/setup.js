@@ -1,10 +1,10 @@
-// "Add it to your site": a company fills this in once and gets one line to paste.
+// Creating a company, one step at a time. The last step connects its website.
 // The answers live in `form` and are saved as each field is left. The fields themselves are
 // only redrawn when one is added or removed, so nothing moves under the person typing.
 const BLANK = {
   name: '', label: 'Need help?', color: '#1c5fd4', expert: { name: '', role: '' },
   articles: [{ q: '', a: '' }, { q: '', a: '' }],
-  problems: [{ title: '', words: '', steps: '', maxWords: 100, maxMinutes: 4 }],
+  problems: [{ title: '', words: '', steps: '', maxWords: 100, maxMinutes: 4, expert: '' }],
 };
 const LIMITS = { articles: 25, problems: 12 };
 let form = structuredClone(BLANK);
@@ -52,42 +52,66 @@ export function addRow(kind) {
   if (form[kind].length < LIMITS[kind]) form[kind].push(structuredClone(BLANK[kind][0]));
   return `${kind}.${form[kind].length - 1}.${kind === 'articles' ? 'q' : 'title'}`;
 }
+/** The problems most payment companies meet, as a start. Each can be changed or removed. */
+export function usePaymentProblems() {
+  form.problems = [
+    { title: 'Transfer on hold', words: 'stuck, hold, held, blocked, pending, delayed', steps: 'Ask for their full name and the amount. Check why it was held, then release it or say what is missing.', maxWords: 100, maxMinutes: 4, expert: '' },
+    { title: 'Paid the wrong person', words: 'wrong, mistake, recall, refund', steps: 'Ask who they paid, how much and when. Send the recall request. Say the other bank decides.', maxWords: 120, maxMinutes: 5, expert: '' },
+    { title: 'Payment they didn’t make', words: "fraud, stolen, hacked, scam, didn't make, not me", steps: 'Freeze the account first. Ask which payment they don’t recognise.', maxWords: 120, maxMinutes: 5, expert: '' },
+  ];
+}
 export const removeRow = (kind, i) => form[kind].splice(i, 1);
 
 const field = (f, label, { hint = '', type = 'text', attrs = '', tag = 'input' } = {}) => `<div><label for="${f}">${label}</label>
   ${tag === 'input' ? `<input id="${f}" data-f="${f}" type="${type}" autocomplete="off" ${attrs}>` : `<textarea id="${f}" data-f="${f}" rows="2" ${attrs}></textarea>`}
   ${hint ? `<p class="small muted">${hint}</p>` : ''}</div>`;
-const step = (n, title, line, body) => `<section class="step"><h2><span>${n}</span>${title}</h2><p class="muted">${line}</p>${body}</section>`;
+const step = (title, line, body = '') => `<section class="step"><h2 tabindex="-1">${title}</h2><p class="muted">${line}</p>${body}</section>`;
 const remove = (kind, i, what) => `<button type="button" class="link" data-remove="${kind}.${i}" aria-label="Remove ${what} ${i + 1}">Remove</button>`;
 
 const SAMPLE_QA = [
-  ['How long does delivery take?', 'Two to four days in Lagos, and up to a week elsewhere.'],
-  ['What is your return policy?', 'Unused items can be returned within 14 days with your order number.'],
+  ['How long does a transfer take?', 'Most arrive the same day. Bank holidays can add a day.'],
+  ['What are your fees?', 'Transfers cost 1% of the amount. You see the fee before you confirm.'],
 ];
 
-export const drawForm = () => `
-  ${step(1, 'Your company', 'What customers see on the chat.', `<div class="fields three">
-    ${field('name', 'Company name', { attrs: 'maxlength="40" placeholder="e.g. Kola Shoes" required' })}
+export const STEPS = [
+  ['Your company', 'Name and chat button'], ['Your experts', 'Who helps, and their rate'], ['Problems', 'What needs a person'],
+  ['AI answers', 'What needs nobody'], ['Your website', 'Go live'],
+];
+
+/** For a team: who should get this problem first. */
+const firstChoice = (i, experts) => (experts.length < 2 ? '' : `<div><label for="problems.${i}.expert">Goes first to</label>
+  <select id="problems.${i}.expert" data-f="problems.${i}.expert"><option value="">Whoever is free</option>${experts.map((m) => `<option value="${m.id}">${m.name.replace(/[&<>"]/g, '')}</option>`).join('')}</select>
+  <p class="small muted">If they’re busy, someone else covers.</p></div>`);
+
+const FORMS = [
+  () => step('Your company', 'This is what customers see on the chat.', `<div class="fields three">
+    ${field('name', 'Company name', { attrs: 'maxlength="40" placeholder="e.g. Kola Pay" required' })}
     ${field('label', 'Button text', { attrs: 'maxlength="30" placeholder="Need help?"' })}
-    ${field('color', 'Button color', { type: 'color' })}</div>`)}
-  ${step(2, 'Questions the AI can answer', 'It uses only what you write here. Anything else goes to your expert.', `
+    ${field('color', 'Button color', { type: 'color' })}</div>`),
+  () => step('Your experts', 'The people who help when the AI can’t. Start with one. It can be you.', `<div class="fields">
+    ${field('expert.name', 'Expert name', { attrs: 'maxlength="40" placeholder="e.g. Bisi Ade"' })}
+    ${field('expert.role', 'Job title', { attrs: 'maxlength="40" placeholder="e.g. Compliance specialist"' })}</div>`),
+  (experts) => step('Problems that need a person', 'The AI hands these to an expert. Each has a limit, so a case can’t cost more than you allow.', `
+    ${form.problems.every((p) => !p.title) ? '<p class="template"><button type="button" class="btn" data-template>Start with common payment problems</button></p>' : ''}
+    ${form.problems.map((_, i) => `<div class="item"><div class="fields">
+      ${field(`problems.${i}.title`, 'Problem', { attrs: `maxlength="60" ${i ? '' : 'placeholder="Transfer on hold"'}` })}
+      ${field(`problems.${i}.words`, 'Words customers use', { attrs: `maxlength="200" ${i ? '' : 'placeholder="stuck, blocked, pending"'}`, hint: 'Separate them with commas.' })}</div>
+      <div class="fields">${field(`problems.${i}.maxWords`, 'Longest chat, in words', { type: 'number', attrs: 'min="10" max="300" inputmode="numeric"', hint: '10 to 300 words.' })}
+      ${field(`problems.${i}.maxMinutes`, 'Longest call, in minutes', { type: 'number', attrs: 'min="1" max="8" inputmode="numeric"', hint: '1 to 8 minutes.' })}
+      ${firstChoice(i, experts)}</div>
+      ${field(`problems.${i}.steps`, 'What your expert should do (optional)', { tag: 'textarea', attrs: `maxlength="300"${i ? '' : ' placeholder="Ask for their full name and the amount, then check why it was held."'}` })}
+      ${remove('problems', i, 'problem')}</div>`).join('')}
+    ${form.problems.length < LIMITS.problems ? '<button type="button" class="btn" data-add="problems">Add a problem</button>' : ''}`),
+  () => step('Questions the AI can answer', 'It uses only what you write here. Anything else goes to an expert.', `
     ${form.articles.map((_, i) => `<div class="item"><div class="fields">
       ${field(`articles.${i}.q`, 'Question', { attrs: `maxlength="120"${SAMPLE_QA[i] ? ` placeholder="${SAMPLE_QA[i][0]}"` : ''}` })}
       ${field(`articles.${i}.a`, 'Answer', { tag: 'textarea', attrs: `maxlength="600"${SAMPLE_QA[i] ? ` placeholder="${SAMPLE_QA[i][1]}"` : ''}` })}</div>
       ${remove('articles', i, 'question')}</div>`).join('')}
-    ${form.articles.length < LIMITS.articles ? '<button type="button" class="btn" data-add="articles">Add a question</button>' : ''}`)}
-  ${step(3, 'Problems that need a person', 'The AI hands these over. Each has a limit, so a case can’t cost more than you allow.', `
-    ${form.problems.map((_, i) => `<div class="item"><div class="fields">
-      ${field(`problems.${i}.title`, 'Problem', { attrs: `maxlength="60" ${i ? '' : 'placeholder="Order never arrived"'}` })}
-      ${field(`problems.${i}.words`, 'Words customers use', { attrs: `maxlength="200" ${i ? '' : 'placeholder="missing, lost, never came"'}`, hint: 'Separate them with commas.' })}</div>
-      <div class="fields">${field(`problems.${i}.maxWords`, 'Longest chat, in words', { type: 'number', attrs: 'min="10" max="300" inputmode="numeric"', hint: '10 to 300 words.' })}
-      ${field(`problems.${i}.maxMinutes`, 'Longest call, in minutes', { type: 'number', attrs: 'min="1" max="8" inputmode="numeric"', hint: '1 to 8 minutes.' })}</div>
-      ${field(`problems.${i}.steps`, 'What your expert should do (optional)', { tag: 'textarea', attrs: `maxlength="300"${i ? '' : ' placeholder="Ask for the order number, check delivery status, then refund or resend."'}` })}
-      ${remove('problems', i, 'problem')}</div>`).join('')}
-    ${form.problems.length < LIMITS.problems ? '<button type="button" class="btn" data-add="problems">Add a problem</button>' : ''}`)}
-  ${step(4, 'Your expert', 'The person who helps when the AI can’t. It can be you.', `<div class="fields">
-    ${field('expert.name', 'Expert name', { attrs: 'maxlength="40" placeholder="e.g. Bisi Ade"' })}
-    ${field('expert.role', 'Job title', { attrs: 'maxlength="40" placeholder="Support specialist"' })}</div>`)}`;
+    ${form.articles.length < LIMITS.articles ? '<button type="button" class="btn" data-add="articles">Add a question</button>' : ''}`),
+  () => step('Connect your website', 'Paste one line and your customers can chat. Change anything later and your site follows.'),
+];
+/** @param experts everyone on the team, for choosing who gets which problem */
+export const drawForm = (n, experts) => FORMS[n](experts);
 
 export const PLACES = [
   ['Any HTML site', 'Paste it just before <code>&lt;/body&gt;</code> on every page, or in the shared footer file.'],

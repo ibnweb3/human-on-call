@@ -103,11 +103,11 @@ export class Chats {
     };
   }
 
-  /** After the specialist leaves, their messages stay in the visitor's chat. */
-  finish(session, messages, note) {
+  /** After the specialist leaves, their messages stay in the visitor's chat, with who wrote them. */
+  finish(session, messages, note, by) {
     const chat = this.all.get(session);
     if (!chat) return;
-    if (messages) chat.messages = [...messages];
+    if (messages) chat.messages = messages.map((m) => (m.from === 'expert' ? { by, ...m } : m));
     if (messages) chat.handoff = null;
     this.#add(chat, 'event', note);
   }

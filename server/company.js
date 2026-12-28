@@ -26,15 +26,17 @@ export function cleanSetup(form = {}) {
     articles: list(form.articles, LIMITS.articles).map((a) => ({ q: text(a?.q, 120), a: text(a?.a, 600) })).filter((a) => a.q || a.a),
     problems: list(form.problems, LIMITS.problems).map((p) => ({
       title: text(p?.title, 60), words: text(p?.words, 200), steps: text(p?.steps, 300),
-      maxWords: between(p?.maxWords, 10, 300, 100), maxMinutes: between(p?.maxMinutes, 1, 8, 4),
+      maxWords: between(p?.maxWords, 10, 300, 100), maxMinutes: between(p?.maxMinutes, 1, 8, 4), expert: /^(?:lead|[0-9a-f]{6})$/.test(p?.expert) ? p.expert : '',
     })).filter((p) => p.title),
   };
 }
 
-export function buildCompany(setup) {
+/** `several` means more than one expert can answer, so the AI promises "an expert" and not a name. */
+export function buildCompany(setup, { several = false } = {}) {
   const { name, label, color } = setup;
   const expert = { name: setup.expert.name || 'Support', role: setup.expert.role || 'Support specialist' };
-  const first = expert.name.split(' ')[0];
+  const first = several ? 'An expert' : expert.name.split(' ')[0];
+  const them = several ? 'an expert' : first;
   const usual = ['Ask one clear question first.', 'Answer it, then check they\u2019re happy.'];
   const answered = setup.articles.filter((a) => a.q && a.a);
   return {
@@ -53,7 +55,7 @@ export function buildCompany(setup) {
           id: `p${i + 1}`, title: p.title,
           keywords: [...new Set([...keywords(p.title), ...said.filter((w) => !w.includes(' '))])],
           phrases: said.filter((w) => w.includes(' ')),
-          maxWords: p.maxWords, maxCallSecs: p.maxMinutes * 60,
+          expert: p.expert, maxWords: p.maxWords, maxCallSecs: p.maxMinutes * 60,
           reply: `${first} can help with that. You can chat now.`,
           steps: p.steps ? p.steps.split(/(?<=[.!?])\s+/) : usual,
         };
@@ -63,8 +65,8 @@ export function buildCompany(setup) {
     handoff: {
       personKeywords: ['human', 'person', 'someone', 'agent', 'specialist', 'expert', 'call'],
       personReply: `Of course. In a few words, what\u2019s the problem? ${first} will read it before answering.`,
-      unsure: `I\u2019m not sure about that one, and I don\u2019t want to guess. You can chat with ${first} now.`,
-      reply: `I\u2019ve noted what you need and passed it on. You can chat with ${first} now.`,
+      unsure: `I\u2019m not sure about that one, and I don\u2019t want to guess. You can chat with ${them} now.`,
+      reply: `I\u2019ve noted what you need and passed it on. You can chat with ${them} now.`,
     },
     sampleTickets: {},
   };
