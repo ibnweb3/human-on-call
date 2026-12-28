@@ -593,6 +593,10 @@ body:is([data-view="company"], [data-view="setup"]) .hero { display: none; }
   [data-view="customer"] .phone::before, [data-view="customer"] .phone::after { content: none; }
   [data-view="customer"] .phone-in { border-radius: 0; }
 }
+/* A call adds the sound wave and two buttons, so what to do comes first at every size. */
+.rail:has(.voice):has(.todo + .ends) { gap: 8px; }
+.rail:has(.voice):has(.todo + .ends) :is(.rows, .voice, .hint) { order: 1; }
+.rail:has(.voice) .ends { order: 2; }
 /* Little room beside the chat: what to do comes first, and the buttons take less height, so they never cover it. */
 @media (max-height: 640px), (max-width: 560px) {
   .rail:has(.todo + .ends) { gap: 8px; }

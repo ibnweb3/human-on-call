@@ -55,7 +55,7 @@ export function addRow(kind) {
 /** The problems most payment companies meet, as a start. Each can be changed or removed. */
 export function usePaymentProblems() {
   form.problems = [
-    { title: 'Transfer on hold', words: 'stuck, hold, held, blocked, pending, delayed', steps: 'Ask for their full name and the amount. Check why it was held, then release it or say what is missing.', maxWords: 100, maxMinutes: 4, expert: '' },
+    { title: 'Transfer on hold', words: 'stuck, hold, held, blocked, pending, delayed', steps: 'Check their ID and the amount against your records. Release it in your own system, or say what is missing.', maxWords: 100, maxMinutes: 4, expert: '' },
     { title: 'Paid the wrong person', words: 'wrong, mistake, recall, refund', steps: 'Ask who they paid, how much and when. Send the recall request. Say the other bank decides.', maxWords: 120, maxMinutes: 5, expert: '' },
     { title: 'Payment they didn’t make', words: "fraud, stolen, hacked, scam, didn't make, not me", steps: 'Freeze the account first. Ask which payment they don’t recognise.', maxWords: 120, maxMinutes: 5, expert: '' },
   ];
@@ -99,7 +99,7 @@ const FORMS = [
       <div class="fields">${field(`problems.${i}.maxWords`, 'Longest chat, in words', { type: 'number', attrs: 'min="10" max="300" inputmode="numeric"', hint: '10 to 300 words.' })}
       ${field(`problems.${i}.maxMinutes`, 'Longest call, in minutes', { type: 'number', attrs: 'min="1" max="8" inputmode="numeric"', hint: '1 to 8 minutes.' })}
       ${firstChoice(i, experts)}</div>
-      ${field(`problems.${i}.steps`, 'What your expert should do (optional)', { tag: 'textarea', attrs: `maxlength="300"${i ? '' : ' placeholder="Ask for their full name and the amount, then check why it was held."'}` })}
+      ${field(`problems.${i}.steps`, 'What your expert should do (optional)', { tag: 'textarea', attrs: `maxlength="300"${i ? '' : ' placeholder="Check their ID and the amount, then release it in your own system."'}` })}
       ${remove('problems', i, 'problem')}</div>`).join('')}
     ${form.problems.length < LIMITS.problems ? '<button type="button" class="btn" data-add="problems">Add a problem</button>' : ''}`),
   () => step('Questions the AI can answer', 'It uses only what you write here. Anything else goes to an expert.', `

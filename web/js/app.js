@@ -705,7 +705,7 @@ function drawGuide() {
     if (mine.callOffer) return `${mine.callOffer === 'expert' ? first : 'The customer'} asked for a call. It starts only if the other side agrees. ${mine.callOffer === 'expert' ? flip('customer', 'Answer as the customer') : flip('expert', `Answer as ${first}`)}`;
     const last = mine.messages.slice(mine.joinedAt).at(-1)?.from;
     if (!last) return `As ${first}, follow “What to do” and write the first message. ${flip('expert', 'Go to the expert side')}`;
-    if (last === 'expert') return `Now answer as the customer. Make up the details. ${flip('customer', 'Go to the customer side')}`;
+    if (last === 'expert') return `Now answer as the customer. Make up the details, and don’t send a real ID. ${flip('customer', 'Go to the customer side')}`;
     return `Reply as ${first}, fix the problem, then end the chat. If chat isn’t enough, either side can ask for a call. ${flip('expert', 'Go to the expert side')}`;
   }
   if (phase === 'settling') return `Adding it to ${first}’s balance on Stellar.`;

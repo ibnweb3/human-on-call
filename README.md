@@ -1,14 +1,14 @@
 # Human on Call
 
-Expert support for payment companies whose chatbot gets stuck.
-When a customer's transfer is frozen, your AI brings in one of your experts, who is paid for the words and seconds they help, not for waiting.
+Expert support for young payment companies whose chatbot gets stuck.
+When a customer's transfer is frozen, your AI brings in an outside expert you've chosen, who is paid for the words and seconds they help, not for waiting.
 Once a month you read what they did and pay each expert with one click, in USDC on Stellar.
 
 **Try it now, with nothing to install: https://human-on-call.ibnweb3lab.workers.dev**
 
 ![The home page: a customer's chat on a phone, next to the expert's window with the same chat and what he has earned](docs/img/landing.png)
 
-It's for the founder of a small payment company. A frozen transfer or a payment nobody recognises needs an expert, not a chatbot. Those cases don't come all day, but a monthly salary runs all day.
+It's for the founder of a young payment company that can't afford experts day and night. A transfer that freezes at 2am needs a person, not a chatbot. Those cases don't come all day, but a monthly salary runs all day. So an outside expert covers the nights and weekends, and you pay only for the help they give.
 
 ![A month of expert support: most chairs are empty, and a salary pays for all of them](docs/img/month.png)
 
@@ -116,7 +116,7 @@ The first run takes about a minute. It creates its own testnet accounts, swaps f
 
 | Live | Mocked |
 |---|---|
-| Creating a company, inviting experts, and the customer chat on any website | The example companies, their people, portraits and transfers. One-click fixes, such as releasing a transfer, only update this app |
+| Creating a company, inviting experts, and the customer chat on any website | The example companies, their people, portraits and transfers. One-click fixes, such as releasing a transfer, only update this app. In real use, the expert checks the customer's ID and releases the money in the company's own system |
 | The AI that answers first: OpenAI’s open model `gpt-oss-120b`, run by Cloudflare, told to use only the company’s own answers | Past the free daily limit, or on your own computer with no model connected, answers come from keyword matching, not an AI model |
 | Several experts at once, each with their own Stellar account, rate and pay | |
 | Chat with photos, which can become a voice call (WebRTC) | |

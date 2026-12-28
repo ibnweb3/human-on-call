@@ -117,8 +117,8 @@
       "maxCallSecs": 240,
       "reply": "That transfer is on hold for a check, and I’m not allowed to release it. David can. He can chat with you now.",
       "steps": [
-        "Ask for the full name on their ID, and the amount.",
-        "If they can give you both, release the transfer."
+        "Check their ID and amount against your records.",
+        "If both match, release it in your system, then here."
       ],
       "action": {
         "label": "Release the transfer",
